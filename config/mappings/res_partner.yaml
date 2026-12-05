@@ -1,0 +1,61 @@
+# Zoho Inventory contact -> Odoo res.partner
+# Zoho API: GET /inventory/v1/contacts/{contact_id}  (response key: "contact")
+# Rule semantics are documented in src/zoho_odoo_sync/mapping.py.
+#
+# Not mapped yet (needs Odoo modules not installed in intelligenz_dev: account/sale/purchase):
+#   contact_type -> customer_rank / supplier_rank, payment_terms, currency_code
+# Not mapped yet (design decision pending):
+#   shipping_address (separate delivery child partner), contact_persons (child contacts),
+#   billing_address.state -> state_id (Zoho free text vs Odoo res.country.state)
+
+model: res.partner
+source: zoho_inventory.contact
+key: contact_id
+
+fields:
+  name:
+    from: contact_name
+    required: true
+
+  is_company:
+    from: customer_sub_type
+    map: {business: true, individual: false}
+    default: true
+
+  email:
+    from: email
+
+  # Odoo 19 has no separate mobile field; fall back to Zoho mobile if phone is empty.
+  phone:
+    from: [phone, mobile]
+
+  website:
+    from: website
+
+  street:
+    from: billing_address.address
+
+  street2:
+    from: billing_address.street2
+
+  city:
+    from: billing_address.city
+
+  zip:
+    from: billing_address.zip
+
+  country_id:
+    from: billing_address.country
+    lookup: {model: res.country, field: name}
+
+  # Field name unverified for the EU/IE edition of Zoho Inventory; check against a real payload.
+  vat:
+    from: vat_reg_no
+
+  comment:
+    from: notes
+
+  active:
+    from: status
+    map: {active: true, inactive: false}
+    default: true
