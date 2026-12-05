@@ -88,7 +88,7 @@ def test_unknown_unit_fails_item(mapping, load_fixture):
         apply(mapping, record)
 
 
-@pytest.mark.parametrize("field, value", [("product_type", "digital"), ("item_type", "rental")])
+@pytest.mark.parametrize("field, value", [("product_type", "digital")])
 def test_unknown_enums_fail_item(mapping, load_fixture, field, value):
     record = load_fixture("zoho_inventory/item_goods.json")
     record[field] = value
@@ -108,3 +108,33 @@ def test_missing_name_fails(mapping, load_fixture):
     record["name"] = " "
     with pytest.raises(MappingError, match="name is required"):
         apply(mapping, record)
+
+
+def test_zero_percent_without_tax_id_is_no_tax(mapping, load_fixture):
+    # Real Zoho shape: no purchase tax set, yet purchase_tax_percentage is 0.
+    v = apply(mapping, load_fixture("zoho_inventory/item_live_green_widget.json")).vals
+    assert v["taxes_id"] == [[6, 0, [1]]]  # sale 23% G
+    assert v["supplier_taxes_id"] == [[6, 0, []]]  # not "0% G"
+
+
+def test_real_zero_rate_tax_maps_to_zero_percent(mapping, load_fixture):
+    record = load_fixture("zoho_inventory/item_live_green_widget.json")
+    record.update(purchase_tax_id="999", purchase_tax_name="Zero", purchase_tax_percentage=0)
+    v = apply(mapping, record).vals
+    assert v["supplier_taxes_id"] == [[6, 0, [35]]]  # purchase 0% G
+
+
+def test_live_item(mapping, load_fixture):
+    out = apply(mapping, load_fixture("zoho_inventory/item_live_green_widget.json"))
+    assert out.warnings == []
+    v = out.vals
+    assert (v["name"], v["type"], v["categ_id"], v["uom_id"]) == ("Green Widget", "consu", 1, 1)
+    assert (v["list_price"], v["standard_price"], v["sale_ok"], v["purchase_ok"]) == (200.0, 100.0, True, True)
+    assert (v["default_code"], v["barcode"]) == (False, False)
+
+
+def test_sold_and_purchased_flags_come_from_zoho_ticks(mapping, load_fixture):
+    record = load_fixture("zoho_inventory/item_live_green_widget.json")
+    record.update(can_be_sold=False, can_be_purchased=True)
+    v = apply(mapping, record).vals
+    assert (v["sale_ok"], v["purchase_ok"]) == (False, True)

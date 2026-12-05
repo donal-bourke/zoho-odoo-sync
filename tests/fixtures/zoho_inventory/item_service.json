@@ -10,5 +10,11 @@
   "purchase_rate": 0,
   "description": "Installation, per hour",
   "tax_name": "Standard Rate",
-  "tax_percentage": 23
+  "tax_percentage": 23,
+  "can_be_sold": true,
+  "can_be_purchased": false,
+  "tax_id": "460000000000023",
+  "purchase_tax_id": "",
+  "purchase_tax_name": "",
+  "purchase_tax_percentage": 0
 }

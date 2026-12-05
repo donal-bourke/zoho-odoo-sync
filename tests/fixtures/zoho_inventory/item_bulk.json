@@ -12,5 +12,9 @@
   "tax_name": "Reduced Rate",
   "tax_percentage": 13.5,
   "purchase_tax_name": "Reduced Rate",
-  "purchase_tax_percentage": 13.5
+  "purchase_tax_percentage": 13.5,
+  "can_be_sold": true,
+  "can_be_purchased": true,
+  "tax_id": "460000000000023",
+  "purchase_tax_id": "460000000000135"
 }

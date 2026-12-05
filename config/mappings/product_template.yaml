@@ -4,7 +4,9 @@
 #
 # Not mapped yet:
 #   stock_on_hand / reorder_level / warehouses: need the Odoo Inventory app (stock), not installed
-#   group_id / attributes (Zoho item groups -> Odoo variants): design decision pending
+#   group_id / attributes (Zoho item groups -> Odoo variants): design decision pending.
+#     Zoho puts even a single item in a same-named group; each item becomes its own template.
+#   item_type / track_inventory: stock tracking needs the Inventory app
 #   Zoho tax exemptions (is_taxable: false + exemption reason) -> Odoo "0% G/S EXEMPT" taxes
 #   vendor_id -> seller_ids, category_name (Zoho categories don't exist in Odoo),
 #   package_details.weight (Zoho weight_unit may not be kg)
@@ -75,14 +77,14 @@ fields:
   standard_price:
     from: purchase_rate
 
+  # Zoho's "Sales Information" / "Purchase Information" ticks. (item_type can be
+  # "inventory", which says nothing about selling or buying.)
   sale_ok:
-    from: item_type
-    map: {sales: true, purchases: false, sales_and_purchases: true, inventory: true}
+    from: can_be_sold
     default: true
 
   purchase_ok:
-    from: item_type
-    map: {sales: false, purchases: true, sales_and_purchases: true, inventory: true}
+    from: can_be_purchased
     default: true
 
   description_sale:
@@ -102,7 +104,8 @@ fields:
   # Tax names exist for both sale and purchase, so each lookup is restricted by type_tax_use.
   # No Zoho tax -> no tax in Odoo (mirrors Zoho; also stops Odoo adding its default 23% G).
   # A rate/type with no entry here (e.g. 4.8%) fails the item rather than guessing.
-  # Zoho field names tax_percentage / purchase_tax_percentage: unverified against a real payload.
+  # Field names verified against the live EU org (2026-12-05). Zoho sends a
+  # percentage of 0 when no tax is set, so `when` makes the tax id decide.
   taxes_id:
     from: [tax_percentage, product_type]
     join: true
@@ -117,6 +120,7 @@ fields:
       0 service: 0% S
     lookup: {model: account.tax, field: name, domain: [[type_tax_use, "=", sale]]}
     x2many: set
+    when: tax_id
 
   supplier_taxes_id:
     from: [purchase_tax_percentage, product_type]
@@ -132,3 +136,4 @@ fields:
       0 service: 0% S
     lookup: {model: account.tax, field: name, domain: [[type_tax_use, "=", purchase]]}
     x2many: set
+    when: purchase_tax_id

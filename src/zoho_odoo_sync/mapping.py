@@ -28,8 +28,11 @@ A mapping file looks like::
         map: {23 goods: 23% G, 23 service: 23% S}
         lookup: {model: account.tax, field: name, domain: [[type_tax_use, =, sale]]}
         x2many: set                              # write as [(6, 0, [id])]
+        when: tax_id                             # only if Zoho has a tax set at all
 
 Rule semantics, applied in order:
+0. ``when``: a dotted path; if it is empty the source value counts as empty
+   (Zoho sends ``tax_percentage: 0`` for "no tax", so the tax id decides).
 1. ``from``: one dotted path or a list of them; the first non-empty value is used.
    Strings are stripped; ``None`` and ``""`` count as empty. With ``join: true``
    all paths are read and joined with a space (numbers formatted without a
@@ -55,7 +58,7 @@ from typing import Any, Protocol
 import yaml
 
 _MISSING = object()
-_RULE_KEYS = {"from", "join", "required", "default", "map", "unmapped", "lookup", "x2many"}
+_RULE_KEYS = {"from", "join", "required", "default", "map", "unmapped", "lookup", "x2many", "when"}
 _TOP_KEYS = {"model", "source", "key", "fields"}
 
 
@@ -81,6 +84,7 @@ class FieldRule:
     unmapped: str = "error"  # error | warn | default
     join: bool = False
     x2many: str | None = None  # "set"
+    when: str | None = None  # path that must be non-empty for the value to count
 
     @property
     def has_default(self) -> bool:
@@ -130,7 +134,9 @@ class Mapping:
     ) -> Any:
         where = f"{self.source} {zoho_id}: {rule.target}"
         parts = [_clean(_get_path(record, p)) for p in rule.sources]
-        if rule.join:
+        if rule.when is not None and _clean(_get_path(record, rule.when)) is None:
+            value = None
+        elif rule.join:
             value = None if any(v is None for v in parts) else " ".join(_fmt(v) for v in parts)
         else:
             value = next((v for v in parts if v is not None), None)
@@ -239,6 +245,10 @@ def _parse_rule(target: str, spec: Any) -> FieldRule:
     if x2many not in (None, "set"):
         raise MappingError(f"field {target!r}: 'x2many' must be 'set'")
 
+    when = spec.get("when")
+    if when is not None and not (isinstance(when, str) and when):
+        raise MappingError(f"field {target!r}: 'when' must be a path")
+
     return FieldRule(
         target=target,
         sources=sources,
@@ -250,6 +260,7 @@ def _parse_rule(target: str, spec: Any) -> FieldRule:
         unmapped=unmapped,
         join=join,
         x2many=x2many,
+        when=when,
     )
 
 

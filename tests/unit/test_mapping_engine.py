@@ -167,3 +167,21 @@ def test_load_from_yaml_file(tmp_path):
     path = tmp_path / "m.yaml"
     path.write_text(yaml.safe_dump({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a"}}}))
     assert load_mapping(path).target_fields == ["a"]
+
+
+def test_when_path_empty_makes_value_empty():
+    m = mapping({"t": {"from": "pct", "when": "tax_id", "map": {0: "zero"}}})
+    assert m.apply({"id": 1, "pct": 0, "tax_id": ""}).vals["t"] is False
+    assert m.apply({"id": 1, "pct": 0}).vals["t"] is False
+    assert m.apply({"id": 1, "pct": 0, "tax_id": "7"}).vals["t"] == "zero"
+
+
+def test_when_empty_still_honours_required_and_default():
+    with pytest.raises(MappingError, match="required"):
+        mapping({"t": {"from": "v", "when": "w", "required": True}}).apply({"id": 1, "v": "x"})
+    assert mapping({"t": {"from": "v", "when": "w", "default": "d"}}).apply({"id": 1, "v": "x"}).vals["t"] == "d"
+
+
+def test_when_must_be_a_path():
+    with pytest.raises(MappingError, match="'when' must be a path"):
+        mapping({"t": {"from": "v", "when": ""}})

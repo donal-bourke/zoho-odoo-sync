@@ -17,5 +17,9 @@
   "tax_name": "Standard Rate",
   "tax_percentage": 23,
   "purchase_tax_name": "Standard Rate",
-  "purchase_tax_percentage": 23.0
+  "purchase_tax_percentage": 23.0,
+  "can_be_sold": true,
+  "can_be_purchased": true,
+  "tax_id": "460000000000023",
+  "purchase_tax_id": "460000000000135"
 }

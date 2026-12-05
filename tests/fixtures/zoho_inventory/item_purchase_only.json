@@ -10,5 +10,11 @@
   "purchase_rate": 1.35,
   "purchase_description": "Brown tape, 50mm x 66m",
   "purchase_tax_name": "Standard Rate",
-  "purchase_tax_percentage": 23
+  "purchase_tax_percentage": 23,
+  "can_be_sold": false,
+  "can_be_purchased": true,
+  "tax_id": "",
+  "purchase_tax_id": "460000000000135",
+  "tax_name": "",
+  "tax_percentage": 0
 }

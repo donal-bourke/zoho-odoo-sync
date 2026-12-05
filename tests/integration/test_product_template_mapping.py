@@ -80,7 +80,7 @@ def test_fixture_round_trip(fixture, mapping, resolver, products, new_zoho_id, l
 
 def test_service_gets_service_tax_and_types_are_not_mixed(client, mapping, resolver, products, new_zoho_id, load_fixture):
     record = load_fixture("zoho_inventory/item_service.json")
-    record.update(item_id=new_zoho_id(), sku=None, purchase_tax_percentage=23)
+    record.update(item_id=new_zoho_id(), sku=None, purchase_tax_id="1", purchase_tax_percentage=23)
     pid, _ = products.upsert(*_unpack(mapping.apply(record, resolver)))
     rec = products.find_by_zoho_id(record["item_id"], ["taxes_id", "supplier_taxes_id"])
     [sale] = client.search_read("account.tax", [("id", "in", rec["taxes_id"])], ["name", "type_tax_use"])
