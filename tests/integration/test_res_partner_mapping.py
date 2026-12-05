@@ -4,6 +4,7 @@ import pytest
 
 from tests.conftest import MAPPINGS
 from zoho_odoo_sync.mapping import load_mapping
+from zoho_odoo_sync.odoo import OdooAPIError
 from zoho_odoo_sync.odoo.lookup import OdooLookupResolver
 
 pytestmark = pytest.mark.integration
@@ -39,7 +40,22 @@ def test_country_lookup_is_case_insensitive_and_exact(resolver):
     assert resolver.resolve("res.country", "name", "Atlantis") is None
 
 
-@pytest.mark.parametrize("fixture", ["contact_business.json", "contact_individual.json", "contact_minimal.json"])
+def test_mapped_lookup_values_exist(mapping, resolver):
+    """Every value a map feeds into a lookup (e.g. payment term names) must exist in Odoo."""
+    missing = [
+        (rule.target, name)
+        for rule in mapping.rules
+        if rule.lookup and rule.value_map
+        for name in rule.value_map.values()
+        if resolver.resolve(*rule.lookup, name) is None
+    ]
+    assert not missing, f"lookup targets not found in intelligenz_dev: {missing}"
+
+
+@pytest.mark.parametrize(
+    "fixture",
+    ["contact_business.json", "contact_individual.json", "contact_minimal.json", "contact_vendor.json"],
+)
 def test_fixture_round_trip(fixture, mapping, resolver, partners, new_zoho_id, load_fixture):
     record = load_fixture(f"zoho_inventory/{fixture}")
     record["contact_id"] = new_zoho_id()  # unique, cleaned up after the session
@@ -50,7 +66,11 @@ def test_fixture_round_trip(fixture, mapping, resolver, partners, new_zoho_id, l
     # Second sync of the same Zoho record must be a no-op update on the same partner.
     assert partners.upsert(out.zoho_id, mapping.apply(record, resolver).vals) == (pid, False)
 
-    rec = partners.find_by_zoho_id(out.zoho_id, ["name", "is_company", "phone", "city", "country_id", "vat", "active"])
+    m2o = ["country_id", "property_payment_term_id", "property_supplier_payment_term_id"]
+    rec = partners.find_by_zoho_id(
+        out.zoho_id,
+        ["name", "is_company", "phone", "city", "vat", "active", "customer_rank", "supplier_rank", *m2o],
+    )
     assert rec["id"] == pid
     assert rec["name"] == out.vals["name"]
     assert rec["is_company"] is out.vals["is_company"]
@@ -58,8 +78,11 @@ def test_fixture_round_trip(fixture, mapping, resolver, partners, new_zoho_id, l
     assert rec["city"] == out.vals["city"]
     assert rec["vat"] == out.vals["vat"]
     assert rec["active"] is out.vals["active"]
+    assert rec["customer_rank"] == (out.vals["customer_rank"] or 0)
+    assert rec["supplier_rank"] == (out.vals["supplier_rank"] or 0)
     # many2one comes back as [id, display_name] or False
-    assert (rec["country_id"] or [False])[0] == out.vals["country_id"]
+    for f in m2o:
+        assert (rec[f] or [False])[0] == out.vals[f], f
 
 
 def test_zoho_change_propagates(mapping, resolver, partners, new_zoho_id, load_fixture):
@@ -80,3 +103,15 @@ def test_zoho_change_propagates(mapping, resolver, partners, new_zoho_id, load_f
 
 def _unpack(out):
     return out.zoho_id, out.vals
+
+
+def test_invalid_vat_is_rejected_by_odoo(mapping, resolver, partners, new_zoho_id, load_fixture):
+    """base_vat validates VAT numbers; a malformed Zoho VAT fails the whole record today."""
+    record = load_fixture("zoho_inventory/contact_vendor.json")
+    record["contact_id"] = new_zoho_id()
+    record["vat_reg_no"] = "DE123456789"  # bad check digit
+    with pytest.raises(OdooAPIError) as ei:
+        partners.upsert(*_unpack(mapping.apply(record, resolver)))
+    assert ei.value.status_code == 422
+    assert ei.value.name == "odoo.exceptions.ValidationError"
+    assert partners.find_by_zoho_id(record["contact_id"]) is None

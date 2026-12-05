@@ -26,5 +26,7 @@
     "zip": "T12 AB00",
     "country": "Ireland"
   },
-  "contact_persons": []
+  "contact_persons": [],
+  "payment_terms": 30,
+  "payment_terms_label": "Net 30"
 }

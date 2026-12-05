@@ -1,0 +1,19 @@
+{
+  "contact_id": "460000000055555",
+  "contact_name": "Example Supplies GmbH",
+  "contact_type": "vendor",
+  "customer_sub_type": "business",
+  "status": "active",
+  "email": "orders@supplies.example.test",
+  "phone": "+49 30 5550 1000",
+  "vat_reg_no": "DE123456788",
+  "payment_terms": 0,
+  "payment_terms_label": "Due on Receipt",
+  "currency_code": "EUR",
+  "billing_address": {
+    "address": "Beispielstrasse 1",
+    "city": "Berlin",
+    "zip": "10115",
+    "country": "Germany"
+  }
+}

@@ -15,5 +15,7 @@
     "city": "Belfast",
     "zip": "BT1 1AA",
     "country": "Atlantis"
-  }
+  },
+  "payment_terms": 60,
+  "payment_terms_label": "Net 60"
 }

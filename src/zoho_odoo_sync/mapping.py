@@ -23,7 +23,8 @@ Rule semantics, applied in order:
 2. Empty value: ``required`` raises MappingError; otherwise ``default`` if given,
    else ``False`` (which clears the field in Odoo, so Zoho deletions propagate).
 3. ``map``: translate the value. A value missing from the map uses ``default`` if
-   given, else raises MappingError (unknown enum values should be loud).
+   given; else, with ``unmapped: warn``, becomes ``False`` plus a warning; else
+   raises MappingError (unknown enum values are loud by default).
 4. ``lookup``: resolve the value to a record id via the resolver; an unresolved
    value becomes ``False`` and adds a warning instead of failing the record.
 """
@@ -37,7 +38,7 @@ from typing import Any, Protocol
 import yaml
 
 _MISSING = object()
-_RULE_KEYS = {"from", "required", "default", "map", "lookup"}
+_RULE_KEYS = {"from", "required", "default", "map", "unmapped", "lookup"}
 _TOP_KEYS = {"model", "source", "key", "fields"}
 
 
@@ -57,6 +58,7 @@ class FieldRule:
     default: Any = _MISSING
     value_map: dict[Any, Any] | None = None
     lookup: tuple[str, str] | None = None  # (model, field)
+    warn_unmapped: bool = False
 
     @property
     def has_default(self) -> bool:
@@ -116,6 +118,9 @@ class Mapping:
                 value = rule.value_map[value]
             elif rule.has_default:
                 return rule.default
+            elif rule.warn_unmapped:
+                warnings.append(f"{where}: no mapping for {value!r}; left empty")
+                return False
             else:
                 raise MappingError(
                     f"{where}: unexpected value {value!r}; expected one of {sorted(map(str, rule.value_map))}"
@@ -166,6 +171,12 @@ def _parse_rule(target: str, spec: Any) -> FieldRule:
     if value_map is not None and not isinstance(value_map, dict):
         raise MappingError(f"field {target!r}: 'map' must be a mapping")
 
+    unmapped = spec.get("unmapped", "error")
+    if unmapped not in ("error", "warn"):
+        raise MappingError(f"field {target!r}: 'unmapped' must be 'error' or 'warn'")
+    if "unmapped" in spec and value_map is None:
+        raise MappingError(f"field {target!r}: 'unmapped' only applies with 'map'")
+
     lookup = spec.get("lookup")
     if lookup is not None:
         if not (isinstance(lookup, dict) and set(lookup) == {"model", "field"}):
@@ -179,6 +190,7 @@ def _parse_rule(target: str, spec: Any) -> FieldRule:
         default=spec.get("default", _MISSING),
         value_map=value_map,
         lookup=lookup,
+        warn_unmapped=unmapped == "warn",
     )
 
 

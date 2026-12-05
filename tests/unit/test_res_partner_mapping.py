@@ -5,13 +5,18 @@ import pytest
 from tests.conftest import MAPPINGS
 from zoho_odoo_sync.mapping import MappingError, load_mapping
 
-COUNTRIES = {"ireland": 101, "united kingdom": 231}
+TABLES = {
+    "res.country": {"ireland": 101, "united kingdom": 231, "germany": 57},
+    "account.payment.term": {"immediate payment": 1, "15 days": 2, "21 days": 3, "30 days": 4, "45 days": 5},
+}
 
 
-class FakeCountryResolver:
+class FakeResolver:
+    """Stands in for OdooLookupResolver: exact, case-insensitive name match."""
+
     def resolve(self, model, field, value):
-        assert (model, field) == ("res.country", "name")
-        return COUNTRIES.get(value.lower())
+        assert field == "name"
+        return TABLES[model].get(value.lower())
 
 
 @pytest.fixture(scope="module")
@@ -25,7 +30,7 @@ def test_header(mapping):
 
 
 def test_business_contact(mapping, load_fixture):
-    out = mapping.apply(load_fixture("zoho_inventory/contact_business.json"), FakeCountryResolver())
+    out = mapping.apply(load_fixture("zoho_inventory/contact_business.json"), FakeResolver())
     assert out.zoho_id == "460000000012345"
     assert out.warnings == []
     assert out.vals == {
@@ -42,11 +47,15 @@ def test_business_contact(mapping, load_fixture):
         "vat": "IE1234567T",
         "comment": "Fictional test contact",
         "active": True,
+        "customer_rank": 1,
+        "supplier_rank": 0,
+        "property_payment_term_id": 4,  # Net 30 -> "30 Days"
+        "property_supplier_payment_term_id": 4,
     }
 
 
 def test_individual_inactive_contact(mapping, load_fixture):
-    out = mapping.apply(load_fixture("zoho_inventory/contact_individual.json"), FakeCountryResolver())
+    out = mapping.apply(load_fixture("zoho_inventory/contact_individual.json"), FakeResolver())
     assert out.zoho_id == "460000000067890"
     assert out.vals == {
         "name": "Alex Example",
@@ -62,19 +71,39 @@ def test_individual_inactive_contact(mapping, load_fixture):
         "vat": False,
         "comment": False,
         "active": False,
+        "customer_rank": 1,
+        "supplier_rank": 0,
+        "property_payment_term_id": False,  # 60 days has no Odoo term
+        "property_supplier_payment_term_id": False,
     }
-    assert len(out.warnings) == 1 and "Atlantis" in out.warnings[0]
+    assert len(out.warnings) == 3
+    assert "Atlantis" in out.warnings[0]
+    assert all("no mapping for 60" in w for w in out.warnings[1:])
+
+
+def test_vendor_contact(mapping, load_fixture):
+    out = mapping.apply(load_fixture("zoho_inventory/contact_vendor.json"), FakeResolver())
+    assert out.warnings == []
+    assert out.vals["customer_rank"] == 0
+    assert out.vals["supplier_rank"] == 1
+    assert out.vals["country_id"] == 57
+    # payment_terms 0 must not be treated as empty
+    assert out.vals["property_payment_term_id"] == 1
+    assert out.vals["property_supplier_payment_term_id"] == 1
 
 
 def test_minimal_contact_defaults(mapping, load_fixture):
-    out = mapping.apply(load_fixture("zoho_inventory/contact_minimal.json"), FakeCountryResolver())
+    out = mapping.apply(load_fixture("zoho_inventory/contact_minimal.json"), FakeResolver())
     assert out.zoho_id == "460000000099999"  # numeric id coerced to str
     assert out.vals["name"] == "Minimal Example"
     assert out.vals["is_company"] is True
     assert out.vals["active"] is True
     assert out.vals["country_id"] is False
+    assert out.vals["customer_rank"] == 1
+    assert out.warnings == []
     assert {k for k, v in out.vals.items() if v is False} == {
         "email", "phone", "website", "street", "street2", "city", "zip", "country_id", "vat", "comment",
+        "property_payment_term_id", "property_supplier_payment_term_id",
     }
 
 
@@ -82,10 +111,17 @@ def test_missing_name_rejected(mapping, load_fixture):
     record = load_fixture("zoho_inventory/contact_minimal.json")
     record["contact_name"] = ""
     with pytest.raises(MappingError, match="name is required"):
-        mapping.apply(record, FakeCountryResolver())
+        mapping.apply(record, FakeResolver())
 
 
 def test_unknown_sub_type_defaults_to_company(mapping, load_fixture):
     record = load_fixture("zoho_inventory/contact_minimal.json")
     record["customer_sub_type"] = "government"
-    assert mapping.apply(record, FakeCountryResolver()).vals["is_company"] is True
+    assert mapping.apply(record, FakeResolver()).vals["is_company"] is True
+
+
+def test_unknown_contact_type_rejected(mapping, load_fixture):
+    record = load_fixture("zoho_inventory/contact_minimal.json")
+    record["contact_type"] = "partner"
+    with pytest.raises(MappingError, match="unexpected value 'partner'"):
+        mapping.apply(record, FakeResolver())

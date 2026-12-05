@@ -56,6 +56,20 @@ def test_map_known_unknown_and_default():
     assert lenient.apply({"id": "1", "t": "zzz"}).vals["t"] == 0
 
 
+def test_unmapped_warn():
+    m = mapping({"t": {"from": "t", "map": {30: "30 Days"}, "unmapped": "warn"}})
+    assert m.apply({"id": "1", "t": 30}).vals["t"] == "30 Days"
+    out = m.apply({"id": "1", "t": 60})
+    assert out.vals["t"] is False
+    assert "no mapping for 60" in out.warnings[0]
+
+
+def test_map_then_lookup():
+    m = mapping({"t": {"from": "t", "map": {0: "Immediate"}, "lookup": {"model": "x", "field": "name"}}})
+    r = DictResolver({("x", "name", "Immediate"): 9})
+    assert m.apply({"id": "1", "t": 0}, r).vals["t"] == 9  # 0 is a value, not empty
+
+
 def test_map_false_value_is_kept():
     m = mapping({"active": {"from": "s", "map": {"inactive": False}, "default": True}})
     assert m.apply({"id": "1", "s": "inactive"}).vals["active"] is False
@@ -93,6 +107,8 @@ def test_key_becomes_string_zoho_id():
         ({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a", "map": [1]}}}, "'map'"),
         ({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a", "lookup": {"model": "x"}}}}, "'lookup'"),
         ({"model": "m", "source": "s", "key": "id", "fields": {"x_zoho_id": {"from": "id"}}}, "x_zoho_id"),
+        ({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a", "unmapped": "warn"}}}, "only applies"),
+        ({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a", "map": {}, "unmapped": "x"}}}, "'unmapped'"),
     ],
 )
 def test_invalid_config(bad, match):

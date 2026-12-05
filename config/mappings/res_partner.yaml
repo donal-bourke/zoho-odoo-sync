@@ -2,11 +2,12 @@
 # Zoho API: GET /inventory/v1/contacts/{contact_id}  (response key: "contact")
 # Rule semantics are documented in src/zoho_odoo_sync/mapping.py.
 #
-# Not mapped yet (needs Odoo modules not installed in intelligenz_dev: account/sale/purchase):
-#   contact_type -> customer_rank / supplier_rank, payment_terms, currency_code
 # Not mapped yet (design decision pending):
+#   currency_code: customer currency is set via pricelists in Odoo (none exist yet);
+#     property_purchase_currency_id only covers vendors
 #   shipping_address (separate delivery child partner), contact_persons (child contacts),
 #   billing_address.state -> state_id (Zoho free text vs Odoo res.country.state)
+# Company-dependent fields (payment terms) are written for the API user's current company.
 
 model: res.partner
 source: zoho_inventory.contact
@@ -59,3 +60,26 @@ fields:
     from: status
     map: {active: true, inactive: false}
     default: true
+
+  # Zoho contact_type is "customer" or "vendor"; ranks drive Odoo's customer/vendor lists.
+  customer_rank:
+    from: contact_type
+    map: {customer: 1, vendor: 0}
+
+  supplier_rank:
+    from: contact_type
+    map: {customer: 0, vendor: 1}
+
+  # Zoho payment_terms is a number of days; translate to an Odoo account.payment.term name.
+  # Zoho terms with no Odoo equivalent (e.g. 60 days, end-of-month) are left empty with a warning.
+  property_payment_term_id:
+    from: payment_terms
+    map: {0: Immediate Payment, 15: 15 Days, 21: 21 Days, 30: 30 Days, 45: 45 Days}
+    unmapped: warn
+    lookup: {model: account.payment.term, field: name}
+
+  property_supplier_payment_term_id:
+    from: payment_terms
+    map: {0: Immediate Payment, 15: 15 Days, 21: 21 Days, 30: 30 Days, 45: 45 Days}
+    unmapped: warn
+    lookup: {model: account.payment.term, field: name}
