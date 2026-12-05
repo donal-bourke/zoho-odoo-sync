@@ -40,7 +40,7 @@ def demo_contacts() -> list[dict]:
         c["contact_id"] = f"{PREFIX}{stem}"
         contacts.append(c)
     bad = _load("contact_vendor.json")
-    bad.update(contact_id=f"{PREFIX}bad-vat", contact_name="Bad VAT GmbH", vat_reg_no="DE123456789")
+    bad.update(contact_id=f"{PREFIX}bad-vat", contact_name="Bad VAT GmbH", tax_reg_no="DE123456789")
     return contacts + [bad]
 
 

@@ -9,7 +9,7 @@
   "phone": "+353 1 555 0100",
   "mobile": "+353 87 555 0101",
   "website": "https://widgets.example.test",
-  "vat_reg_no": "IE1234567T",
+  "tax_reg_no": "IE1234567T",
   "notes": "Fictional test contact",
   "billing_address": {
     "attention": "Accounts",

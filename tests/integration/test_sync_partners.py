@@ -18,7 +18,7 @@ def test_batch_sync_with_bad_vat_and_bad_record(client, partners, new_zoho_id, l
         c["contact_id"] = new_zoho_id()
         contacts.append(c)
     bad_vat = load_fixture("zoho_inventory/contact_vendor.json")
-    bad_vat.update(contact_id=new_zoho_id(), contact_name="Bad VAT GmbH", vat_reg_no="DE123456789")
+    bad_vat.update(contact_id=new_zoho_id(), contact_name="Bad VAT GmbH", tax_reg_no="DE123456789")
     broken = load_fixture("zoho_inventory/contact_minimal.json")
     broken.update(contact_id=new_zoho_id(), contact_type="partner")
     contacts += [bad_vat, broken]

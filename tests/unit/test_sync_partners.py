@@ -33,7 +33,7 @@ def test_created_then_updated(mapping):
 
 def test_valid_vat_is_written_once_with_check_on(mapping):
     client = FakeClient()
-    report = run(client, mapping, [contact("1", "A", vat_reg_no="IE1234567T")])
+    report = run(client, mapping, [contact("1", "A", tax_reg_no="IE1234567T")])
     writes = [c for c in client.calls if c[0] in ("create", "write")]
     assert len(writes) == 1 and writes[0][-1] is None  # validated, no fallback
     assert report.of_kind("vat") == []
@@ -41,7 +41,7 @@ def test_valid_vat_is_written_once_with_check_on(mapping):
 
 def test_bad_vat_synced_and_listed(mapping):
     client = FakeClient(bad_vats={"DE123456789"})
-    report = run(client, mapping, [contact("1", "Bad VAT GmbH", vat_reg_no="DE123456789"), contact("2", "Fine")])
+    report = run(client, mapping, [contact("1", "Bad VAT GmbH", tax_reg_no="DE123456789"), contact("2", "Fine")])
     assert report.created == ["1", "2"]
     [issue] = report.of_kind("vat")
     assert (issue.zoho_id, issue.name) == ("1", "Bad VAT GmbH")
@@ -49,13 +49,13 @@ def test_bad_vat_synced_and_listed(mapping):
     stored = next(r for r in client.records.values() if r["x_zoho_id"] == "1")
     assert stored["vat"] == "DE123456789"
     # Update path takes the same fallback.
-    again = run(client, mapping, [contact("1", "Bad VAT GmbH", vat_reg_no="DE123456789")])
+    again = run(client, mapping, [contact("1", "Bad VAT GmbH", tax_reg_no="DE123456789")])
     assert again.updated == ["1"] and len(again.of_kind("vat")) == 1
 
 
 def test_non_vat_validation_error_is_a_failure(mapping):
     client = FakeClient(always_invalid_names={"Broken"})
-    report = run(client, mapping, [contact("1", "Broken", vat_reg_no="IE1234567T"), contact("2", "Fine")])
+    report = run(client, mapping, [contact("1", "Broken", tax_reg_no="IE1234567T"), contact("2", "Fine")])
     assert report.created == ["2"]
     [failure] = report.failed
     assert failure.zoho_id == "1" and "Invalid name" in failure.message
@@ -85,7 +85,7 @@ def test_mapping_warnings_reported(mapping):
 def test_summary_lists_each_kind(mapping):
     client = FakeClient(bad_vats={"BADVAT"})
     report = run(client, mapping, [
-        contact("1", "Bad VAT Ltd", vat_reg_no="BADVAT"),
+        contact("1", "Bad VAT Ltd", tax_reg_no="BADVAT"),
         contact("2", ""),
         contact("3", "Far", billing_address={"country": "Atlantis"}),
     ])

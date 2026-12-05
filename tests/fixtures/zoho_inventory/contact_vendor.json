@@ -6,7 +6,7 @@
   "status": "active",
   "email": "orders@supplies.example.test",
   "phone": "+49 30 5550 1000",
-  "vat_reg_no": "DE123456788",
+  "tax_reg_no": "DE123456788",
   "payment_terms": 0,
   "payment_terms_label": "Due on Receipt",
   "currency_code": "EUR",
