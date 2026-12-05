@@ -1,0 +1,139 @@
+# Zoho Inventory item -> Odoo product.template (one Zoho item = one product template)
+# Zoho API: GET /inventory/v1/items/{item_id}  (response key: "item")
+# Rule semantics are documented in src/zoho_odoo_sync/mapping.py.
+#
+# Not mapped yet:
+#   stock_on_hand / reorder_level / warehouses: need the Odoo Inventory app (stock), not installed
+#   group_id / attributes (Zoho item groups -> Odoo variants): design decision pending.
+#     Zoho puts even a single item in a same-named group; each item becomes its own template.
+#   item_type / track_inventory: stock tracking needs the Inventory app
+#   Zoho tax exemptions (is_taxable: false + exemption reason) -> Odoo "0% G/S EXEMPT" taxes
+#   vendor_id -> seller_ids, category_name (Zoho categories don't exist in Odoo),
+#   package_details.weight (Zoho weight_unit may not be kg)
+
+model: product.template
+source: zoho_inventory.item
+key: item_id
+
+fields:
+  name:
+    from: name
+    required: true
+
+  default_code:
+    from: sku
+
+  barcode:
+    from: [ean, upc, isbn]
+
+  # Zoho "goods" -> Odoo Goods (consu); stock tracking needs the Inventory app.
+  type:
+    from: product_type
+    map: {goods: consu, service: service}
+    default: consu
+
+  # Odoo's existing categories mirror Zoho's goods/services split.
+  categ_id:
+    from: product_type
+    map: {goods: Goods, service: Services}
+    default: Goods
+    lookup: {model: product.category, field: name}
+
+  # Required in Odoo. Unknown Zoho units fail the item rather than silently becoming Units.
+  uom_id:
+    from: unit
+    map:
+      pcs: Units
+      Pcs: Units
+      PCS: Units
+      nos: Units
+      Nos: Units
+      unit: Units
+      units: Units
+      each: Units
+      kg: kg
+      Kg: kg
+      KG: kg
+      g: g
+      l: L
+      L: L
+      ltr: L
+      ml: ml
+      m: m
+      mm: mm
+      hrs: Hours
+      hr: Hours
+      hour: Hours
+      hours: Hours
+      day: Days
+      days: Days
+    default: Units
+    lookup: {model: uom.uom, field: name}
+
+  list_price:
+    from: rate
+
+  # Company-dependent cost price.
+  standard_price:
+    from: purchase_rate
+
+  # Zoho's "Sales Information" / "Purchase Information" ticks. (item_type can be
+  # "inventory", which says nothing about selling or buying.)
+  sale_ok:
+    from: can_be_sold
+    default: true
+
+  purchase_ok:
+    from: can_be_purchased
+    default: true
+
+  description_sale:
+    from: description
+
+  description_purchase:
+    from: purchase_description
+
+  active:
+    from: status
+    map: {active: true, inactive: false}
+    default: true
+    unmapped: default
+
+  # Taxes: Zoho rate + goods/service -> the domestic Irish tax (l10n_ie "23% G", "23% S", ...).
+  # EU/export variants are applied by Odoo fiscal positions on the order, not set on the product.
+  # Tax names exist for both sale and purchase, so each lookup is restricted by type_tax_use.
+  # No Zoho tax -> no tax in Odoo (mirrors Zoho; also stops Odoo adding its default 23% G).
+  # A rate/type with no entry here (e.g. 4.8%) fails the item rather than guessing.
+  # Field names verified against the live EU org (2026-12-05). Zoho sends a
+  # percentage of 0 when no tax is set, so `when` makes the tax id decide.
+  taxes_id:
+    from: [tax_percentage, product_type]
+    join: true
+    map:
+      23 goods: 23% G
+      23 service: 23% S
+      13.5 goods: 13.5% G
+      13.5 service: 13.5% S
+      9 goods: 9% G
+      9 service: 9% S
+      0 goods: 0% G
+      0 service: 0% S
+    lookup: {model: account.tax, field: name, domain: [[type_tax_use, "=", sale]]}
+    x2many: set
+    when: tax_id
+
+  supplier_taxes_id:
+    from: [purchase_tax_percentage, product_type]
+    join: true
+    map:
+      23 goods: 23% G
+      23 service: 23% S
+      13.5 goods: 13.5% G
+      13.5 service: 13.5% S
+      9 goods: 9% G
+      9 service: 9% S
+      0 goods: 0% G
+      0 service: 0% S
+    lookup: {model: account.tax, field: name, domain: [[type_tax_use, "=", purchase]]}
+    x2many: set
+    when: purchase_tax_id

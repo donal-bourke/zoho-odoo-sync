@@ -1,0 +1,20 @@
+{
+  "item_id": "460000000100002",
+  "name": "On-site Installation",
+  "sku": "SRV-INST",
+  "unit": "hrs",
+  "status": "active",
+  "product_type": "service",
+  "item_type": "sales",
+  "rate": 75.0,
+  "purchase_rate": 0,
+  "description": "Installation, per hour",
+  "tax_name": "Standard Rate",
+  "tax_percentage": 23,
+  "can_be_sold": true,
+  "can_be_purchased": false,
+  "tax_id": "460000000000023",
+  "purchase_tax_id": "",
+  "purchase_tax_name": "",
+  "purchase_tax_percentage": 0
+}

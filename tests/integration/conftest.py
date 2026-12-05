@@ -5,12 +5,14 @@ from pathlib import Path
 
 import pytest
 
-from zoho_odoo_sync.odoo import OdooClient, PartnerRepository
+from zoho_odoo_sync.odoo import OdooClient, PartnerRepository, ProductRepository
 from zoho_odoo_sync.settings import load_settings
 
 ALLOWED_DB = "intelligenz_dev"
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 TEST_PREFIX = "pytest-"
+# Models that carry x_zoho_id; test records in any of them are cleaned up.
+SYNCED_MODELS = ("res.partner", "product.template")
 
 
 @pytest.fixture(scope="session")
@@ -28,13 +30,13 @@ def settings():
 @pytest.fixture(scope="session")
 def client(settings):
     with OdooClient(settings) as c:
-        fields = c.fields_get("res.partner", ["type"])
-        if "x_zoho_id" not in fields:
-            pytest.fail(
-                "res.partner has no x_zoho_id field in intelligenz_dev. Create it first "
-                "(Settings > Technical > Fields: model res.partner, name x_zoho_id, type Char, indexed).",
-                pytrace=False,
-            )
+        for model in SYNCED_MODELS:
+            if "x_zoho_id" not in c.fields_get(model, ["type"]):
+                pytest.fail(
+                    f"{model} has no x_zoho_id field in intelligenz_dev. Create it first "
+                    f"(Settings > Technical > Fields: model {model}, name x_zoho_id, type Char, indexed).",
+                    pytrace=False,
+                )
         yield c
 
 
@@ -43,16 +45,15 @@ def _created_zoho_ids(client):
     ids: list[str] = []
     yield ids
     if ids:
-        leftovers = client.search(
-            "res.partner", [("x_zoho_id", "in", ids)], context={"active_test": False}
-        )
-        if leftovers:
-            client.unlink("res.partner", leftovers)
+        for model in SYNCED_MODELS:
+            leftovers = client.search(model, [("x_zoho_id", "in", ids)], context={"active_test": False})
+            if leftovers:
+                client.unlink(model, leftovers)
 
 
 @pytest.fixture
 def new_zoho_id(_created_zoho_ids):
-    """Factory for unique test Zoho ids; every partner carrying one is deleted at session end."""
+    """Factory for unique test Zoho ids; every synced record carrying one is deleted at session end."""
 
     def make() -> str:
         zid = f"{TEST_PREFIX}{uuid.uuid4().hex}"
@@ -65,3 +66,8 @@ def new_zoho_id(_created_zoho_ids):
 @pytest.fixture
 def partners(client):
     return PartnerRepository(client)
+
+
+@pytest.fixture
+def products(client):
+    return ProductRepository(client)

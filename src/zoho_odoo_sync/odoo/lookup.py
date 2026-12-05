@@ -16,17 +16,21 @@ class OdooLookupResolver:
 
     def __init__(self, client: OdooClient) -> None:
         self.client = client
-        self._cache: dict[tuple[str, str, Any], int | None] = {}
+        self._cache: dict[tuple[Any, ...], int | None] = {}
 
-    def resolve(self, model: str, field: str, value: Any) -> int | None:
-        key = (model, field, value)
+    def resolve(
+        self, model: str, field: str, value: Any, domain: list[list[Any]] | None = None
+    ) -> int | None:
+        """``domain`` adds extra conditions, e.g. ``[["type_tax_use", "=", "sale"]]``."""
+        extra = [list(d) for d in domain or []]
+        key = (model, field, value, tuple(tuple(d) for d in extra))
         if key not in self._cache:
             if isinstance(value, str):
                 # Escape LIKE wildcards so =ilike is an exact, case-insensitive match.
                 pattern = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-                domain = [(field, "=ilike", pattern)]
+                match = [(field, "=ilike", pattern)]
             else:
-                domain = [(field, "=", value)]
-            ids = self.client.search(model, domain, limit=1)
+                match = [(field, "=", value)]
+            ids = self.client.search(model, match + extra, limit=1)
             self._cache[key] = ids[0] if ids else None
         return self._cache[key]

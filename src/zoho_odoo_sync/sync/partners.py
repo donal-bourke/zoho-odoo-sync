@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from zoho_odoo_sync.mapping import Mapping, MappingError, Resolver
+from zoho_odoo_sync.mapping import Mapping, MappedRecord, Resolver
 from zoho_odoo_sync.odoo.client import OdooClient
-from zoho_odoo_sync.odoo.errors import DuplicateZohoId, OdooAPIError
+from zoho_odoo_sync.odoo.errors import OdooAPIError
 from zoho_odoo_sync.odoo.partners import PartnerRepository
-from zoho_odoo_sync.sync.report import Issue, SyncReport
+from zoho_odoo_sync.sync.core import one_line, run_sync
+from zoho_odoo_sync.sync.report import SyncReport
 
 VALIDATION_ERROR = "odoo.exceptions.ValidationError"
 
@@ -30,31 +31,15 @@ def sync_contacts(
     """
     strict = PartnerRepository(client, validate_vat=True)
     lenient = PartnerRepository(client, validate_vat=False)
-    report = SyncReport(model=mapping.model)
 
-    for contact in contacts:
-        name = str(contact.get("contact_name") or "").strip()
-        zoho_id = str(contact.get(mapping.key) or "?")
+    def upsert(out: MappedRecord) -> tuple[bool, list[tuple[str, str]]]:
         try:
-            out = mapping.apply(contact, resolver)
-            zoho_id = out.zoho_id
-            prefix = f"{mapping.source} {zoho_id}: "
-            report.issues += [Issue(zoho_id, name, "mapping", w.removeprefix(prefix)) for w in out.warnings]
-            try:
-                _, created = strict.upsert(out.zoho_id, out.vals)
-            except OdooAPIError as exc:
-                if exc.name != VALIDATION_ERROR or not out.vals.get("vat"):
-                    raise
-                _, created = lenient.upsert(out.zoho_id, out.vals)  # raises if VAT wasn't the cause
-                report.issues.append(Issue(zoho_id, name, "vat", f"{out.vals['vat']}: {_one_line(exc.message)}"))
-        except (MappingError, DuplicateZohoId, OdooAPIError, ValueError) as exc:
-            message = _one_line(str(exc)).removeprefix(f"{mapping.source} {zoho_id}: ")
-            report.issues.append(Issue(zoho_id, name, "error", message))
-            continue
-        (report.created if created else report.updated).append(zoho_id)
+            _, created = strict.upsert(out.zoho_id, out.vals)
+            return created, []
+        except OdooAPIError as exc:
+            if exc.name != VALIDATION_ERROR or not out.vals.get("vat"):
+                raise
+            _, created = lenient.upsert(out.zoho_id, out.vals)  # raises if VAT wasn't the cause
+            return created, [("vat", f"{out.vals['vat']}: {one_line(exc.message)}")]
 
-    return report
-
-
-def _one_line(text: str) -> str:
-    return " ".join(text.split())
+    return run_sync(contacts, mapping=mapping, upsert=upsert, resolver=resolver, name_field="contact_name")

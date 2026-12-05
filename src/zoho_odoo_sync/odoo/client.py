@@ -9,12 +9,13 @@ XML-RPC / JSON-RPC are deliberately not supported.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from zoho_odoo_sync.odoo.errors import OdooAPIError
-from zoho_odoo_sync.settings import Settings
+if TYPE_CHECKING:  # settings imports odoo.errors, which loads this package
+    from zoho_odoo_sync.settings import Settings
 
 Domain = list[Any]
 

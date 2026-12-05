@@ -7,6 +7,8 @@ from zoho_odoo_sync.odoo.errors import (
     RecordNotFound,
 )
 from zoho_odoo_sync.odoo.partners import PartnerRepository
+from zoho_odoo_sync.odoo.products import ProductRepository
+from zoho_odoo_sync.odoo.records import ZohoRecordRepository
 
 __all__ = [
     "ConfigError",
@@ -15,5 +17,7 @@ __all__ = [
     "OdooClient",
     "OdooError",
     "PartnerRepository",
+    "ProductRepository",
     "RecordNotFound",
+    "ZohoRecordRepository",
 ]

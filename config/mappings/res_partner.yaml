@@ -22,6 +22,7 @@ fields:
     from: customer_sub_type
     map: {business: true, individual: false}
     default: true
+    unmapped: default
 
   email:
     from: email
@@ -49,10 +50,11 @@ fields:
     from: billing_address.country
     lookup: {model: res.country, field: name}
 
-  # Field name unverified for the EU/IE edition of Zoho Inventory; check against a real payload.
-  # Copied as-is: the sync skips Odoo's VAT validation (see PartnerRepository).
+  # Zoho's "Tax Registration Number" (verified against the live EU org, 2026-12-05;
+  # there is no vat_reg_no field). Copied as-is: the sync skips Odoo's VAT
+  # validation (see PartnerRepository).
   vat:
-    from: vat_reg_no
+    from: tax_reg_no
 
   comment:
     from: notes
@@ -61,6 +63,7 @@ fields:
     from: status
     map: {active: true, inactive: false}
     default: true
+    unmapped: default
 
   # Zoho contact_type is "customer" or "vendor"; ranks drive Odoo's customer/vendor lists.
   customer_rank:

@@ -1,0 +1,20 @@
+{
+  "item_id": "460000000100004",
+  "name": "Packing Tape 50mm",
+  "sku": "PACK-TAPE-50",
+  "unit": "Nos",
+  "status": "active",
+  "product_type": "goods",
+  "item_type": "purchases",
+  "rate": 0,
+  "purchase_rate": 1.35,
+  "purchase_description": "Brown tape, 50mm x 66m",
+  "purchase_tax_name": "Standard Rate",
+  "purchase_tax_percentage": 23,
+  "can_be_sold": false,
+  "can_be_purchased": true,
+  "tax_id": "",
+  "purchase_tax_id": "460000000000135",
+  "tax_name": "",
+  "tax_percentage": 0
+}

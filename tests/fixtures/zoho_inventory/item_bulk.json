@@ -1,0 +1,20 @@
+{
+  "item_id": "460000000100003",
+  "name": "Example Granules (bulk)",
+  "sku": "GRN-BULK",
+  "unit": "kg",
+  "status": "inactive",
+  "product_type": "goods",
+  "item_type": "sales_and_purchases",
+  "rate": 4.2,
+  "purchase_rate": 2.1,
+  "upc": "2000000000022",
+  "tax_name": "Reduced Rate",
+  "tax_percentage": 13.5,
+  "purchase_tax_name": "Reduced Rate",
+  "purchase_tax_percentage": 13.5,
+  "can_be_sold": true,
+  "can_be_purchased": true,
+  "tax_id": "460000000000023",
+  "purchase_tax_id": "460000000000135"
+}

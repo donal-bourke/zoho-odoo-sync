@@ -12,21 +12,41 @@ A mapping file looks like::
       is_company:
         from: customer_sub_type
         map: {business: true, individual: false}
-        default: true
+        default: true                            # when empty
+        unmapped: default                        # and for unknown values
+      uom_id:
+        from: unit
+        map: {pcs: Units, kg: kg}
+        default: Units                           # defaults are looked up too
+        lookup: {model: uom.uom, field: name}
       country_id:
         from: billing_address.country
         lookup: {model: res.country, field: name}
+      taxes_id:
+        from: [tax_percentage, product_type]     # with join: "23 goods"
+        join: true
+        map: {23 goods: 23% G, 23 service: 23% S}
+        lookup: {model: account.tax, field: name, domain: [[type_tax_use, =, sale]]}
+        x2many: set                              # write as [(6, 0, [id])]
+        when: tax_id                             # only if Zoho has a tax set at all
 
 Rule semantics, applied in order:
+0. ``when``: a dotted path; if it is empty the source value counts as empty
+   (Zoho sends ``tax_percentage: 0`` for "no tax", so the tax id decides).
 1. ``from``: one dotted path or a list of them; the first non-empty value is used.
-   Strings are stripped; ``None`` and ``""`` count as empty.
+   Strings are stripped; ``None`` and ``""`` count as empty. With ``join: true``
+   all paths are read and joined with a space (numbers formatted without a
+   trailing ``.0``); if any part is empty the whole value is empty.
 2. Empty value: ``required`` raises MappingError; otherwise ``default`` if given,
    else ``False`` (which clears the field in Odoo, so Zoho deletions propagate).
-3. ``map``: translate the value. A value missing from the map uses ``default`` if
-   given; else, with ``unmapped: warn``, becomes ``False`` plus a warning; else
-   raises MappingError (unknown enum values are loud by default).
-4. ``lookup``: resolve the value to a record id via the resolver; an unresolved
-   value becomes ``False`` and adds a warning instead of failing the record.
+3. ``map``: translate the value. A value missing from the map is handled by
+   ``unmapped``: ``error`` (the default: unknown enum values are loud) raises
+   MappingError; ``warn`` gives ``False`` plus a warning; ``default`` uses ``default``.
+4. ``lookup``: resolve the value (including a ``default``) to a record id via the
+   resolver, optionally restricted by ``domain``; an unresolved value becomes
+   ``False`` and adds a warning instead of failing the record.
+5. ``x2many: set``: write the result as a many2many replace command,
+   ``[(6, 0, [id])]``, or ``[(6, 0, [])]`` when empty (clearing the field).
 """
 
 from __future__ import annotations
@@ -38,7 +58,7 @@ from typing import Any, Protocol
 import yaml
 
 _MISSING = object()
-_RULE_KEYS = {"from", "required", "default", "map", "unmapped", "lookup"}
+_RULE_KEYS = {"from", "join", "required", "default", "map", "unmapped", "lookup", "x2many", "when"}
 _TOP_KEYS = {"model", "source", "key", "fields"}
 
 
@@ -47,7 +67,9 @@ class MappingError(ValueError):
 
 
 class Resolver(Protocol):
-    def resolve(self, model: str, field: str, value: Any) -> int | None: ...
+    def resolve(
+        self, model: str, field: str, value: Any, domain: list[list[Any]] | None = None
+    ) -> int | None: ...
 
 
 @dataclass(frozen=True)
@@ -58,7 +80,11 @@ class FieldRule:
     default: Any = _MISSING
     value_map: dict[Any, Any] | None = None
     lookup: tuple[str, str] | None = None  # (model, field)
-    warn_unmapped: bool = False
+    lookup_domain: tuple[tuple[Any, ...], ...] = ()
+    unmapped: str = "error"  # error | warn | default
+    join: bool = False
+    x2many: str | None = None  # "set"
+    when: str | None = None  # path that must be non-empty for the value to count
 
     @property
     def has_default(self) -> bool:
@@ -92,7 +118,10 @@ class Mapping:
         vals: dict[str, Any] = {}
         warnings: list[str] = []
         for rule in self.rules:
-            vals[rule.target] = self._apply_rule(rule, record, zoho_id, resolver, warnings)
+            value = self._apply_rule(rule, record, zoho_id, resolver, warnings)
+            if rule.x2many == "set":
+                value = [[6, 0, [value] if value else []]]
+            vals[rule.target] = value
         return MappedRecord(zoho_id, vals, warnings)
 
     def _apply_rule(
@@ -104,21 +133,27 @@ class Mapping:
         warnings: list[str],
     ) -> Any:
         where = f"{self.source} {zoho_id}: {rule.target}"
-        value = next(
-            (v for v in (_clean(_get_path(record, p)) for p in rule.sources) if v is not None), None
-        )
+        parts = [_clean(_get_path(record, p)) for p in rule.sources]
+        if rule.when is not None and _clean(_get_path(record, rule.when)) is None:
+            value = None
+        elif rule.join:
+            value = None if any(v is None for v in parts) else " ".join(_fmt(v) for v in parts)
+        else:
+            value = next((v for v in parts if v is not None), None)
 
         if value is None:
             if rule.required:
                 raise MappingError(f"{where} is required but {'/'.join(rule.sources)} is empty")
-            return rule.default if rule.has_default else False
+            if not rule.has_default:
+                return False
+            return self._lookup(rule, rule.default, where, resolver, warnings)
 
         if rule.value_map is not None:
             if value in rule.value_map:
                 value = rule.value_map[value]
-            elif rule.has_default:
-                return rule.default
-            elif rule.warn_unmapped:
+            elif rule.unmapped == "default":
+                return self._lookup(rule, rule.default, where, resolver, warnings)
+            elif rule.unmapped == "warn":
                 warnings.append(f"{where}: no mapping for {value!r}; left empty")
                 return False
             else:
@@ -126,17 +161,23 @@ class Mapping:
                     f"{where}: unexpected value {value!r}; expected one of {sorted(map(str, rule.value_map))}"
                 )
 
-        if rule.lookup is not None:
-            if resolver is None:
-                raise MappingError(f"{where} needs a lookup resolver")
-            model, lookup_field = rule.lookup
-            record_id = resolver.resolve(model, lookup_field, value)
-            if record_id is None:
-                warnings.append(f"{where}: no {model} with {lookup_field}={value!r}; left empty")
-                return False
-            value = record_id
+        return self._lookup(rule, value, where, resolver, warnings)
 
-        return value
+    @staticmethod
+    def _lookup(
+        rule: FieldRule, value: Any, where: str, resolver: Resolver | None, warnings: list[str]
+    ) -> Any:
+        if rule.lookup is None or value is None or value is False:
+            return value
+        if resolver is None:
+            raise MappingError(f"{where} needs a lookup resolver")
+        model, lookup_field = rule.lookup
+        domain = [list(d) for d in rule.lookup_domain] or None
+        record_id = resolver.resolve(model, lookup_field, value, domain)
+        if record_id is None:
+            warnings.append(f"{where}: no {model} with {lookup_field}={value!r}; left empty")
+            return False
+        return record_id
 
 
 def _get_path(record: dict[str, Any], path: str) -> Any:
@@ -146,6 +187,12 @@ def _get_path(record: dict[str, Any], path: str) -> Any:
             return None
         cur = cur.get(part)
     return cur
+
+
+def _fmt(value: Any) -> str:
+    if isinstance(value, float):
+        return f"{value:g}"
+    return str(value)
 
 
 def _clean(value: Any) -> Any:
@@ -172,16 +219,35 @@ def _parse_rule(target: str, spec: Any) -> FieldRule:
         raise MappingError(f"field {target!r}: 'map' must be a mapping")
 
     unmapped = spec.get("unmapped", "error")
-    if unmapped not in ("error", "warn"):
-        raise MappingError(f"field {target!r}: 'unmapped' must be 'error' or 'warn'")
+    if unmapped not in ("error", "warn", "default"):
+        raise MappingError(f"field {target!r}: 'unmapped' must be 'error', 'warn' or 'default'")
     if "unmapped" in spec and value_map is None:
         raise MappingError(f"field {target!r}: 'unmapped' only applies with 'map'")
+    if unmapped == "default" and "default" not in spec:
+        raise MappingError(f"field {target!r}: 'unmapped: default' needs a 'default'")
 
     lookup = spec.get("lookup")
+    lookup_domain: tuple[tuple[Any, ...], ...] = ()
     if lookup is not None:
-        if not (isinstance(lookup, dict) and set(lookup) == {"model", "field"}):
-            raise MappingError(f"field {target!r}: 'lookup' needs exactly 'model' and 'field'")
+        if not (isinstance(lookup, dict) and {"model", "field"} <= set(lookup) <= {"model", "field", "domain"}):
+            raise MappingError(f"field {target!r}: 'lookup' needs 'model' and 'field' (and optionally 'domain')")
+        domain = lookup.get("domain", [])
+        if not (isinstance(domain, list) and all(isinstance(d, list) and len(d) == 3 for d in domain)):
+            raise MappingError(f"field {target!r}: lookup 'domain' must be a list of [field, operator, value]")
+        lookup_domain = tuple(tuple(d) for d in domain)
         lookup = (lookup["model"], lookup["field"])
+
+    join = bool(spec.get("join", False))
+    if join and len(sources) < 2:
+        raise MappingError(f"field {target!r}: 'join' needs a list of at least two paths in 'from'")
+
+    x2many = spec.get("x2many")
+    if x2many not in (None, "set"):
+        raise MappingError(f"field {target!r}: 'x2many' must be 'set'")
+
+    when = spec.get("when")
+    if when is not None and not (isinstance(when, str) and when):
+        raise MappingError(f"field {target!r}: 'when' must be a path")
 
     return FieldRule(
         target=target,
@@ -190,7 +256,11 @@ def _parse_rule(target: str, spec: Any) -> FieldRule:
         default=spec.get("default", _MISSING),
         value_map=value_map,
         lookup=lookup,
-        warn_unmapped=unmapped == "warn",
+        lookup_domain=lookup_domain,
+        unmapped=unmapped,
+        join=join,
+        x2many=x2many,
+        when=when,
     )
 
 

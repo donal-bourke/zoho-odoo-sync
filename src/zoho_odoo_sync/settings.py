@@ -55,3 +55,61 @@ def load_settings(env_file: str | Path | None = ".env") -> Settings:
         odoo_api_key=values["ODOO_API_KEY"].strip(),
         odoo_timeout=timeout,
     )
+
+
+ZOHO_REQUIRED = (
+    "ZOHO_CLIENT_ID",
+    "ZOHO_CLIENT_SECRET",
+    "ZOHO_REFRESH_TOKEN",
+    "ZOHO_ACCOUNTS_URL",
+    "ZOHO_API_DOMAIN",
+    "ZOHO_ORG_ID",
+)
+
+
+@dataclass(frozen=True)
+class ZohoSettings:
+    client_id: str
+    client_secret: str
+    refresh_token: str
+    accounts_url: str
+    api_domain: str
+    org_id: str
+    timeout: float = 30.0
+
+    def __repr__(self) -> str:
+        return (
+            f"ZohoSettings(accounts_url={self.accounts_url!r}, api_domain={self.api_domain!r}, "
+            f"org_id={self.org_id!r}, client_id='***', client_secret='***', refresh_token='***')"
+        )
+
+    __str__ = __repr__
+
+
+def load_zoho_settings(env_file: str | Path | None = ".env") -> ZohoSettings:
+    """Zoho Self Client settings; run scripts/zoho_auth.py once to fill them in."""
+    values: dict[str, str] = {}
+    if env_file is not None and Path(env_file).is_file():
+        values.update({k: v for k, v in dotenv_values(env_file).items() if v is not None})
+    values.update({k: v for k, v in os.environ.items() if k.startswith("ZOHO_")})
+
+    missing = [k for k in ZOHO_REQUIRED if not values.get(k, "").strip()]
+    if missing:
+        raise ConfigError(
+            f"Missing Zoho settings: {', '.join(missing)} (run scripts/zoho_auth.py with a grant code)"
+        )
+    timeout_raw = values.get("ZOHO_TIMEOUT", "").strip() or "30"
+    try:
+        timeout = float(timeout_raw)
+    except ValueError as exc:
+        raise ConfigError(f"ZOHO_TIMEOUT must be a number, got {timeout_raw!r}") from exc
+    v = {k: values[k].strip() for k in ZOHO_REQUIRED}
+    return ZohoSettings(
+        client_id=v["ZOHO_CLIENT_ID"],
+        client_secret=v["ZOHO_CLIENT_SECRET"],
+        refresh_token=v["ZOHO_REFRESH_TOKEN"],
+        accounts_url=v["ZOHO_ACCOUNTS_URL"].rstrip("/"),
+        api_domain=v["ZOHO_API_DOMAIN"].rstrip("/"),
+        org_id=v["ZOHO_ORG_ID"],
+        timeout=timeout,
+    )
