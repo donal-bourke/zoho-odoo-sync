@@ -3,21 +3,8 @@
 import pytest
 
 from tests.conftest import MAPPINGS
+from tests.fakes import FakeResolver
 from zoho_odoo_sync.mapping import MappingError, load_mapping
-
-TABLES = {
-    "res.country": {"ireland": 101, "united kingdom": 231, "germany": 57},
-    "account.payment.term": {"immediate payment": 1, "15 days": 2, "21 days": 3, "30 days": 4, "45 days": 5},
-}
-
-
-class FakeResolver:
-    """Stands in for OdooLookupResolver: exact, case-insensitive name match."""
-
-    def resolve(self, model, field, value):
-        assert field == "name"
-        return TABLES[model].get(value.lower())
-
 
 @pytest.fixture(scope="module")
 def mapping():

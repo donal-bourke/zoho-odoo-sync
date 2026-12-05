@@ -3,8 +3,7 @@
 import pytest
 
 from tests.conftest import MAPPINGS
-from tests.fakes import FakeClient
-from tests.unit.test_res_partner_mapping import FakeResolver
+from tests.fakes import FakeClient, FakeResolver
 from zoho_odoo_sync.mapping import load_mapping
 from zoho_odoo_sync.sync.partners import sync_contacts
 

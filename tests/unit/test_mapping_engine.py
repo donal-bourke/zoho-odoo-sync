@@ -52,8 +52,25 @@ def test_map_known_unknown_and_default():
     assert strict.apply({"id": "1", "t": "a"}).vals["t"] == 1
     with pytest.raises(MappingError, match="unexpected value 'zzz'"):
         strict.apply({"id": "1", "t": "zzz"})
-    lenient = mapping({"t": {"from": "t", "map": {"a": 1}, "default": 0}})
+    lenient = mapping({"t": {"from": "t", "map": {"a": 1}, "default": 0, "unmapped": "default"}})
     assert lenient.apply({"id": "1", "t": "zzz"}).vals["t"] == 0
+
+
+def test_default_covers_empty_only_unless_unmapped_default():
+    m = mapping({"t": {"from": "t", "map": {"a": 1}, "default": 0}})
+    assert m.apply({"id": "1", "t": ""}).vals["t"] == 0
+    with pytest.raises(MappingError, match="unexpected value 'zzz'"):
+        m.apply({"id": "1", "t": "zzz"})
+
+
+def test_default_goes_through_lookup():
+    m = mapping({"u": {"from": "u", "map": {"pcs": "Units", "kg": "kg"}, "default": "Units",
+                       "lookup": {"model": "uom.uom", "field": "name"}}})
+    r = DictResolver({("uom.uom", "name", "Units"): 1, ("uom.uom", "name", "kg"): 12})
+    assert m.apply({"id": "1", "u": ""}, r).vals["u"] == 1
+    assert m.apply({"id": "1", "u": "kg"}, r).vals["u"] == 12
+    with pytest.raises(MappingError, match="unexpected value 'box'"):
+        m.apply({"id": "1", "u": "box"}, r)
 
 
 def test_unmapped_warn():
@@ -109,6 +126,7 @@ def test_key_becomes_string_zoho_id():
         ({"model": "m", "source": "s", "key": "id", "fields": {"x_zoho_id": {"from": "id"}}}, "x_zoho_id"),
         ({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a", "unmapped": "warn"}}}, "only applies"),
         ({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a", "map": {}, "unmapped": "x"}}}, "'unmapped'"),
+        ({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a", "map": {}, "unmapped": "default"}}}, "needs a 'default'"),
     ],
 )
 def test_invalid_config(bad, match):

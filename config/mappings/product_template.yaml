@@ -1,0 +1,99 @@
+# Zoho Inventory item -> Odoo product.template (one Zoho item = one product template)
+# Zoho API: GET /inventory/v1/items/{item_id}  (response key: "item")
+# Rule semantics are documented in src/zoho_odoo_sync/mapping.py.
+#
+# Not mapped yet:
+#   stock_on_hand / reorder_level / warehouses: need the Odoo Inventory app (stock), not installed
+#   group_id / attributes (Zoho item groups -> Odoo variants): design decision pending
+#   tax_id / tax_percentage -> taxes_id: Odoo picks its default 23% tax on create; per-item taxes
+#     need goods/services-aware matching (e.g. "23% G" vs "23% S")
+#   vendor_id -> seller_ids, category_name (Zoho categories don't exist in Odoo),
+#   package_details.weight (Zoho weight_unit may not be kg)
+
+model: product.template
+source: zoho_inventory.item
+key: item_id
+
+fields:
+  name:
+    from: name
+    required: true
+
+  default_code:
+    from: sku
+
+  barcode:
+    from: [ean, upc, isbn]
+
+  # Zoho "goods" -> Odoo Goods (consu); stock tracking needs the Inventory app.
+  type:
+    from: product_type
+    map: {goods: consu, service: service}
+    default: consu
+
+  # Odoo's existing categories mirror Zoho's goods/services split.
+  categ_id:
+    from: product_type
+    map: {goods: Goods, service: Services}
+    default: Goods
+    lookup: {model: product.category, field: name}
+
+  # Required in Odoo. Unknown Zoho units fail the item rather than silently becoming Units.
+  uom_id:
+    from: unit
+    map:
+      pcs: Units
+      Pcs: Units
+      PCS: Units
+      nos: Units
+      Nos: Units
+      unit: Units
+      units: Units
+      each: Units
+      kg: kg
+      Kg: kg
+      KG: kg
+      g: g
+      l: L
+      L: L
+      ltr: L
+      ml: ml
+      m: m
+      mm: mm
+      hrs: Hours
+      hr: Hours
+      hour: Hours
+      hours: Hours
+      day: Days
+      days: Days
+    default: Units
+    lookup: {model: uom.uom, field: name}
+
+  list_price:
+    from: rate
+
+  # Company-dependent cost price.
+  standard_price:
+    from: purchase_rate
+
+  sale_ok:
+    from: item_type
+    map: {sales: true, purchases: false, sales_and_purchases: true, inventory: true}
+    default: true
+
+  purchase_ok:
+    from: item_type
+    map: {sales: false, purchases: true, sales_and_purchases: true, inventory: true}
+    default: true
+
+  description_sale:
+    from: description
+
+  description_purchase:
+    from: purchase_description
+
+  active:
+    from: status
+    map: {active: true, inactive: false}
+    default: true
+    unmapped: default

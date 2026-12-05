@@ -22,6 +22,7 @@ fields:
     from: customer_sub_type
     map: {business: true, individual: false}
     default: true
+    unmapped: default
 
   email:
     from: email
@@ -61,6 +62,7 @@ fields:
     from: status
     map: {active: true, inactive: false}
     default: true
+    unmapped: default
 
   # Zoho contact_type is "customer" or "vendor"; ranks drive Odoo's customer/vendor lists.
   customer_rank:

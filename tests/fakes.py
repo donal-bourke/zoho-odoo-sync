@@ -56,3 +56,19 @@ class FakeClient:
         for i in ids:
             self.records[i].update(vals)
         return True
+
+
+TABLES = {
+    "res.country": {"ireland": 101, "united kingdom": 231, "germany": 57},
+    "account.payment.term": {"immediate payment": 1, "15 days": 2, "21 days": 3, "30 days": 4, "45 days": 5},
+    "uom.uom": {"units": 1, "hours": 3, "days": 4, "kg": 12, "g": 13, "l": 10, "ml": 11, "m": 5, "mm": 6},
+    "product.category": {"goods": 1, "expenses": 2, "services": 3},
+}
+
+
+class FakeResolver:
+    """Stands in for OdooLookupResolver: exact, case-insensitive name match."""
+
+    def resolve(self, model, field, value):
+        assert field == "name"
+        return TABLES[model].get(value.lower())
