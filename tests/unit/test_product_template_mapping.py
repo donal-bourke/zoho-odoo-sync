@@ -38,6 +38,8 @@ def test_goods_item(mapping, load_fixture):
         "description_sale": "Fictional blue widget for testing",
         "description_purchase": "Blue widget, carton of 1",
         "active": True,
+        "taxes_id": [[6, 0, [1]]],  # sale 23% G
+        "supplier_taxes_id": [[6, 0, [16]]],  # purchase 23% G
     }
 
 
@@ -48,6 +50,8 @@ def test_service_item(mapping, load_fixture):
     assert (v["sale_ok"], v["purchase_ok"]) == (True, False)
     assert v["standard_price"] == 0  # 0 is a price, not "empty"
     assert v["barcode"] is False
+    assert v["taxes_id"] == [[6, 0, [2]]]  # 23% S, not the goods tax
+    assert v["supplier_taxes_id"] == [[6, 0, []]]  # no purchase tax in Zoho
 
 
 def test_bulk_item_inactive_kg_upc(mapping, load_fixture):
@@ -56,6 +60,7 @@ def test_bulk_item_inactive_kg_upc(mapping, load_fixture):
     assert v["barcode"] == "2000000000022"  # falls back to UPC
     assert v["active"] is False
     assert (v["sale_ok"], v["purchase_ok"]) == (True, True)
+    assert (v["taxes_id"], v["supplier_taxes_id"]) == ([[6, 0, [3]]], [[6, 0, [22]]])  # 13.5% G
 
 
 def test_purchase_only_item(mapping, load_fixture):
@@ -63,6 +68,7 @@ def test_purchase_only_item(mapping, load_fixture):
     assert (v["sale_ok"], v["purchase_ok"]) == (False, True)
     assert v["uom_id"] == 1  # Nos -> Units
     assert v["list_price"] == 0
+    assert (v["taxes_id"], v["supplier_taxes_id"]) == ([[6, 0, []]], [[6, 0, [16]]])
 
 
 def test_minimal_item_defaults(mapping, load_fixture):
@@ -71,6 +77,7 @@ def test_minimal_item_defaults(mapping, load_fixture):
     v = out.vals
     assert (v["type"], v["categ_id"], v["uom_id"], v["active"]) == ("consu", 1, 1, True)
     assert (v["sale_ok"], v["purchase_ok"]) == (True, True)
+    assert (v["taxes_id"], v["supplier_taxes_id"]) == ([[6, 0, []]], [[6, 0, []]])  # no tax in Zoho
     assert out.warnings == []
 
 
@@ -86,6 +93,13 @@ def test_unknown_enums_fail_item(mapping, load_fixture, field, value):
     record = load_fixture("zoho_inventory/item_goods.json")
     record[field] = value
     with pytest.raises(MappingError, match=f"unexpected value '{value}'"):
+        apply(mapping, record)
+
+
+def test_unknown_tax_rate_fails_item(mapping, load_fixture):
+    record = load_fixture("zoho_inventory/item_goods.json")
+    record["tax_percentage"] = 4.8
+    with pytest.raises(MappingError, match="taxes_id: unexpected value '4.8 goods'"):
         apply(mapping, record)
 
 

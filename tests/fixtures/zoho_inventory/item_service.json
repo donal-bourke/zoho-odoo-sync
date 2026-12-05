@@ -8,5 +8,7 @@
   "item_type": "sales",
   "rate": 75.0,
   "purchase_rate": 0,
-  "description": "Installation, per hour"
+  "description": "Installation, per hour",
+  "tax_name": "Standard Rate",
+  "tax_percentage": 23
 }

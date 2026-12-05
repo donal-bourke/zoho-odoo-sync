@@ -11,8 +11,8 @@ class DictResolver:
         self.table = table
         self.calls = []
 
-    def resolve(self, model, field, value):
-        self.calls.append((model, field, value))
+    def resolve(self, model, field, value, domain=None):
+        self.calls.append((model, field, value, domain))
         return self.table.get((model, field, value))
 
 
@@ -107,6 +107,32 @@ def test_lookup_hit_miss_and_no_resolver():
         m.apply({"id": "1", "c": "Ireland"})
 
 
+def test_join_formats_numbers_and_needs_all_parts():
+    m = mapping({"t": {"from": ["rate", "kind"], "join": True}})
+    assert m.apply({"id": "1", "rate": 23.0, "kind": "goods"}).vals["t"] == "23 goods"
+    assert m.apply({"id": "1", "rate": 13.5, "kind": "service"}).vals["t"] == "13.5 service"
+    assert m.apply({"id": "1", "rate": 0, "kind": "goods"}).vals["t"] == "0 goods"
+    assert m.apply({"id": "1", "rate": "", "kind": "goods"}).vals["t"] is False
+    assert m.apply({"id": "1", "rate": 23}).vals["t"] is False
+
+
+def test_lookup_domain_passed_to_resolver():
+    m = mapping({"t": {"from": "t", "lookup": {"model": "account.tax", "field": "name",
+                                                "domain": [["type_tax_use", "=", "sale"]]}}})
+    r = DictResolver({("account.tax", "name", "23% G"): 1})
+    assert m.apply({"id": "1", "t": "23% G"}, r).vals["t"] == 1
+    assert r.calls == [("account.tax", "name", "23% G", [["type_tax_use", "=", "sale"]])]
+
+
+def test_x2many_set():
+    m = mapping({"t": {"from": "t", "lookup": {"model": "x", "field": "name"}, "x2many": "set"}})
+    r = DictResolver({("x", "name", "A"): 7})
+    assert m.apply({"id": "1", "t": "A"}, r).vals["t"] == [[6, 0, [7]]]
+    assert m.apply({"id": "1", "t": ""}, r).vals["t"] == [[6, 0, []]]  # empty clears
+    out = m.apply({"id": "1", "t": "missing"}, r)
+    assert out.vals["t"] == [[6, 0, []]] and out.warnings
+
+
 def test_key_becomes_string_zoho_id():
     m = mapping({"a": {"from": "a"}})
     assert m.apply({"id": 460000000099999, "a": "x"}).zoho_id == "460000000099999"
@@ -127,6 +153,9 @@ def test_key_becomes_string_zoho_id():
         ({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a", "unmapped": "warn"}}}, "only applies"),
         ({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a", "map": {}, "unmapped": "x"}}}, "'unmapped'"),
         ({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a", "map": {}, "unmapped": "default"}}}, "needs a 'default'"),
+        ({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a", "join": True}}}, "'join'"),
+        ({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a", "x2many": "add"}}}, "'x2many'"),
+        ({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a", "lookup": {"model": "x", "field": "n", "domain": ["bad"]}}}}, "'domain'"),
     ],
 )
 def test_invalid_config(bad, match):

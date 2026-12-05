@@ -29,20 +29,21 @@ def test_target_fields_exist_and_are_writable(mapping, client):
     assert not [f for f in mapping.target_fields if fields[f]["readonly"]]
     for rule in mapping.rules:
         if rule.lookup:
-            assert (fields[rule.target]["type"], fields[rule.target]["relation"]) == ("many2one", rule.lookup[0])
+            expected_type = "many2many" if rule.x2many else "many2one"
+            assert (fields[rule.target]["type"], fields[rule.target]["relation"]) == (expected_type, rule.lookup[0])
         elif fields[rule.target]["type"] == "selection":
             allowed = {key for key, _ in fields[rule.target]["selection"]}
             assert set(rule.value_map.values()) <= allowed, rule.target
 
 
 def test_mapped_lookup_values_exist(mapping, resolver):
-    """Every unit / category name the YAML can produce must exist in Odoo."""
+    """Every unit / category / tax name the YAML can produce must exist in Odoo (with its domain)."""
     missing = [
         (rule.target, name)
         for rule in mapping.rules
         if rule.lookup
         for name in {*(rule.value_map or {}).values(), *([rule.default] if rule.has_default else [])}
-        if resolver.resolve(*rule.lookup, name) is None
+        if resolver.resolve(*rule.lookup, name, [list(d) for d in rule.lookup_domain] or None) is None
     ]
     assert not missing, f"lookup targets not found in intelligenz_dev: {missing}"
 
@@ -63,8 +64,9 @@ def test_fixture_round_trip(fixture, mapping, resolver, products, new_zoho_id, l
     assert products.upsert(out.zoho_id, mapping.apply(record, resolver).vals) == (pid, False)
 
     m2o = ["categ_id", "uom_id"]
-    plain = [f for f in out.vals if f not in m2o]
-    rec = products.find_by_zoho_id(out.zoho_id, [*plain, *m2o])
+    x2m = [r.target for r in mapping.rules if r.x2many]
+    plain = [f for f in out.vals if f not in m2o and f not in x2m]
+    rec = products.find_by_zoho_id(out.zoho_id, [*plain, *m2o, *x2m])
     for f in plain:
         expected = out.vals[f]
         if f in ("list_price", "standard_price"):
@@ -72,6 +74,31 @@ def test_fixture_round_trip(fixture, mapping, resolver, products, new_zoho_id, l
         assert rec[f] == expected, f
     for f in m2o:
         assert rec[f][0] == out.vals[f], f
+    for f in x2m:
+        assert rec[f] == out.vals[f][0][2], f  # [(6, 0, ids)] reads back as ids
+
+
+def test_service_gets_service_tax_and_types_are_not_mixed(client, mapping, resolver, products, new_zoho_id, load_fixture):
+    record = load_fixture("zoho_inventory/item_service.json")
+    record.update(item_id=new_zoho_id(), sku=None, purchase_tax_percentage=23)
+    pid, _ = products.upsert(*_unpack(mapping.apply(record, resolver)))
+    rec = products.find_by_zoho_id(record["item_id"], ["taxes_id", "supplier_taxes_id"])
+    [sale] = client.search_read("account.tax", [("id", "in", rec["taxes_id"])], ["name", "type_tax_use"])
+    [purchase] = client.search_read("account.tax", [("id", "in", rec["supplier_taxes_id"])], ["name", "type_tax_use"])
+    assert (sale["name"], sale["type_tax_use"]) == ("23% S", "sale")
+    assert (purchase["name"], purchase["type_tax_use"]) == ("23% S", "purchase")
+
+
+def test_no_zoho_tax_means_no_odoo_default_tax(mapping, resolver, products, new_zoho_id, load_fixture):
+    record = load_fixture("zoho_inventory/item_minimal.json")
+    record["item_id"] = new_zoho_id()
+    products.upsert(*_unpack(mapping.apply(record, resolver)))
+    rec = products.find_by_zoho_id(record["item_id"], ["taxes_id", "supplier_taxes_id"])
+    assert (rec["taxes_id"], rec["supplier_taxes_id"]) == ([], [])
+
+
+def _unpack(out):
+    return out.zoho_id, out.vals
 
 
 def test_sync_items_batch(client, mapping, resolver, products, new_zoho_id, load_fixture):

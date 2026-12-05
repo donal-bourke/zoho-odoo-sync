@@ -47,7 +47,7 @@ def test_mapped_lookup_values_exist(mapping, resolver):
         for rule in mapping.rules
         if rule.lookup and rule.value_map
         for name in rule.value_map.values()
-        if resolver.resolve(*rule.lookup, name) is None
+        if resolver.resolve(*rule.lookup, name, [list(d) for d in rule.lookup_domain] or None) is None
     ]
     assert not missing, f"lookup targets not found in intelligenz_dev: {missing}"
 

@@ -65,10 +65,23 @@ TABLES = {
     "product.category": {"goods": 1, "expenses": 2, "services": 3},
 }
 
+# Same names exist for sale and purchase, as in l10n_ie: keyed by (type_tax_use, name).
+TAXES = {
+    ("sale", "23% g"): 1, ("sale", "23% s"): 2, ("sale", "13.5% g"): 3, ("sale", "13.5% s"): 4,
+    ("sale", "9% g"): 5, ("sale", "9% s"): 6, ("sale", "0% g"): 8, ("sale", "0% s"): 9,
+    ("purchase", "23% g"): 16, ("purchase", "23% s"): 17, ("purchase", "13.5% g"): 22, ("purchase", "13.5% s"): 23,
+    ("purchase", "9% g"): 28, ("purchase", "9% s"): 29, ("purchase", "0% g"): 35, ("purchase", "0% s"): 36,
+}
+
 
 class FakeResolver:
     """Stands in for OdooLookupResolver: exact, case-insensitive name match."""
 
-    def resolve(self, model, field, value):
+    def resolve(self, model, field, value, domain=None):
         assert field == "name"
+        if model == "account.tax":
+            [(f, op, use)] = domain  # tax lookups must say sale or purchase
+            assert (f, op) == ("type_tax_use", "=")
+            return TAXES.get((use, value.lower()))
+        assert not domain
         return TABLES[model].get(value.lower())

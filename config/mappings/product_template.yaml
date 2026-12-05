@@ -5,8 +5,7 @@
 # Not mapped yet:
 #   stock_on_hand / reorder_level / warehouses: need the Odoo Inventory app (stock), not installed
 #   group_id / attributes (Zoho item groups -> Odoo variants): design decision pending
-#   tax_id / tax_percentage -> taxes_id: Odoo picks its default 23% tax on create; per-item taxes
-#     need goods/services-aware matching (e.g. "23% G" vs "23% S")
+#   Zoho tax exemptions (is_taxable: false + exemption reason) -> Odoo "0% G/S EXEMPT" taxes
 #   vendor_id -> seller_ids, category_name (Zoho categories don't exist in Odoo),
 #   package_details.weight (Zoho weight_unit may not be kg)
 
@@ -97,3 +96,39 @@ fields:
     map: {active: true, inactive: false}
     default: true
     unmapped: default
+
+  # Taxes: Zoho rate + goods/service -> the domestic Irish tax (l10n_ie "23% G", "23% S", ...).
+  # EU/export variants are applied by Odoo fiscal positions on the order, not set on the product.
+  # Tax names exist for both sale and purchase, so each lookup is restricted by type_tax_use.
+  # No Zoho tax -> no tax in Odoo (mirrors Zoho; also stops Odoo adding its default 23% G).
+  # A rate/type with no entry here (e.g. 4.8%) fails the item rather than guessing.
+  # Zoho field names tax_percentage / purchase_tax_percentage: unverified against a real payload.
+  taxes_id:
+    from: [tax_percentage, product_type]
+    join: true
+    map:
+      23 goods: 23% G
+      23 service: 23% S
+      13.5 goods: 13.5% G
+      13.5 service: 13.5% S
+      9 goods: 9% G
+      9 service: 9% S
+      0 goods: 0% G
+      0 service: 0% S
+    lookup: {model: account.tax, field: name, domain: [[type_tax_use, "=", sale]]}
+    x2many: set
+
+  supplier_taxes_id:
+    from: [purchase_tax_percentage, product_type]
+    join: true
+    map:
+      23 goods: 23% G
+      23 service: 23% S
+      13.5 goods: 13.5% G
+      13.5 service: 13.5% S
+      9 goods: 9% G
+      9 service: 9% S
+      0 goods: 0% G
+      0 service: 0% S
+    lookup: {model: account.tax, field: name, domain: [[type_tax_use, "=", purchase]]}
+    x2many: set

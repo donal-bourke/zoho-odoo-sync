@@ -15,5 +15,7 @@
   "stock_on_hand": 120,
   "reorder_level": 20,
   "tax_name": "Standard Rate",
-  "tax_percentage": 23
+  "tax_percentage": 23,
+  "purchase_tax_name": "Standard Rate",
+  "purchase_tax_percentage": 23.0
 }

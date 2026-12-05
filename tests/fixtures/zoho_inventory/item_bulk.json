@@ -8,5 +8,9 @@
   "item_type": "sales_and_purchases",
   "rate": 4.2,
   "purchase_rate": 2.1,
-  "upc": "2000000000022"
+  "upc": "2000000000022",
+  "tax_name": "Reduced Rate",
+  "tax_percentage": 13.5,
+  "purchase_tax_name": "Reduced Rate",
+  "purchase_tax_percentage": 13.5
 }

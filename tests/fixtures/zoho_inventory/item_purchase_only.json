@@ -8,5 +8,7 @@
   "item_type": "purchases",
   "rate": 0,
   "purchase_rate": 1.35,
-  "purchase_description": "Brown tape, 50mm x 66m"
+  "purchase_description": "Brown tape, 50mm x 66m",
+  "purchase_tax_name": "Standard Rate",
+  "purchase_tax_percentage": 23
 }
