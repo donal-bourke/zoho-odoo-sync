@@ -1,51 +1,10 @@
 """PartnerRepository logic against an in-memory fake of OdooClient."""
 
-import itertools
-
 import pytest
 
 from zoho_odoo_sync.odoo.errors import DuplicateZohoId, RecordNotFound
+from tests.fakes import FakeClient
 from zoho_odoo_sync.odoo.partners import PartnerRepository
-
-
-class FakeClient:
-    """Implements just enough of OdooClient for '=' domains on res.partner."""
-
-    def __init__(self):
-        self.records: dict[int, dict] = {}
-        self._ids = itertools.count(1)
-        self.calls: list[tuple] = []
-
-    def _match(self, domain):
-        out = []
-        for rid, rec in self.records.items():
-            if all(op == "=" and rec.get(f) == v for f, op, v in domain):
-                out.append(rid)
-        return out
-
-    def search(self, model, domain, *, limit=None, context=None):
-        self.calls.append(("search", domain, context))
-        return self._match(domain)[:limit]
-
-    def search_read(self, model, domain, fields=None, *, limit=None, order=None, context=None):
-        self.calls.append(("search_read", domain, context))
-        ids = self._match(domain)[:limit]
-        return [{"id": i, **{f: self.records[i].get(f) for f in fields or [] if f != "id"}} for i in ids]
-
-    def create(self, model, vals_list, *, context=None):
-        self.calls.append(("create", vals_list, context))
-        new = []
-        for vals in vals_list:
-            rid = next(self._ids)
-            self.records[rid] = {"active": True, **vals}
-            new.append(rid)
-        return new
-
-    def write(self, model, ids, vals, *, context=None):
-        self.calls.append(("write", ids, vals, context))
-        for i in ids:
-            self.records[i].update(vals)
-        return True
 
 
 @pytest.fixture
