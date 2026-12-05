@@ -1,0 +1,21 @@
+{
+  "contact_id": "460000000067890",
+  "contact_name": "Alex Example",
+  "contact_type": "customer",
+  "customer_sub_type": "individual",
+  "status": "inactive",
+  "email": "",
+  "phone": "",
+  "mobile": "+44 7700 900123",
+  "website": "",
+  "notes": "",
+  "billing_address": {
+    "address": "",
+    "street2": "",
+    "city": "Belfast",
+    "zip": "BT1 1AA",
+    "country": "Atlantis"
+  },
+  "payment_terms": 60,
+  "payment_terms_label": "Net 60"
+}

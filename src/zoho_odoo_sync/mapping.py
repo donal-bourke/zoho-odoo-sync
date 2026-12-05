@@ -1,0 +1,220 @@
+"""YAML-driven Zoho -> Odoo field mapping.
+
+A mapping file looks like::
+
+    model: res.partner            # Odoo model
+    source: zoho_inventory.contact
+    key: contact_id               # Zoho field that becomes x_zoho_id
+    fields:
+      name:     {from: contact_name, required: true}
+      phone:    {from: [phone, mobile]}          # first non-empty wins
+      street:   {from: billing_address.address}  # dotted path into nested dicts
+      is_company:
+        from: customer_sub_type
+        map: {business: true, individual: false}
+        default: true
+      country_id:
+        from: billing_address.country
+        lookup: {model: res.country, field: name}
+
+Rule semantics, applied in order:
+1. ``from``: one dotted path or a list of them; the first non-empty value is used.
+   Strings are stripped; ``None`` and ``""`` count as empty.
+2. Empty value: ``required`` raises MappingError; otherwise ``default`` if given,
+   else ``False`` (which clears the field in Odoo, so Zoho deletions propagate).
+3. ``map``: translate the value. A value missing from the map uses ``default`` if
+   given; else, with ``unmapped: warn``, becomes ``False`` plus a warning; else
+   raises MappingError (unknown enum values are loud by default).
+4. ``lookup``: resolve the value to a record id via the resolver; an unresolved
+   value becomes ``False`` and adds a warning instead of failing the record.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Protocol
+
+import yaml
+
+_MISSING = object()
+_RULE_KEYS = {"from", "required", "default", "map", "unmapped", "lookup"}
+_TOP_KEYS = {"model", "source", "key", "fields"}
+
+
+class MappingError(ValueError):
+    """Invalid mapping config, or a record that cannot be mapped."""
+
+
+class Resolver(Protocol):
+    def resolve(self, model: str, field: str, value: Any) -> int | None: ...
+
+
+@dataclass(frozen=True)
+class FieldRule:
+    target: str
+    sources: tuple[str, ...]
+    required: bool = False
+    default: Any = _MISSING
+    value_map: dict[Any, Any] | None = None
+    lookup: tuple[str, str] | None = None  # (model, field)
+    warn_unmapped: bool = False
+
+    @property
+    def has_default(self) -> bool:
+        return self.default is not _MISSING
+
+
+@dataclass
+class MappedRecord:
+    zoho_id: str
+    vals: dict[str, Any]
+    warnings: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Mapping:
+    model: str
+    source: str
+    key: str
+    rules: tuple[FieldRule, ...]
+
+    @property
+    def target_fields(self) -> list[str]:
+        return [r.target for r in self.rules]
+
+    def apply(self, record: dict[str, Any], resolver: Resolver | None = None) -> MappedRecord:
+        zoho_id = _clean(_get_path(record, self.key))
+        if zoho_id is None:
+            raise MappingError(f"{self.source} record has no {self.key!r}")
+        zoho_id = str(zoho_id)
+
+        vals: dict[str, Any] = {}
+        warnings: list[str] = []
+        for rule in self.rules:
+            vals[rule.target] = self._apply_rule(rule, record, zoho_id, resolver, warnings)
+        return MappedRecord(zoho_id, vals, warnings)
+
+    def _apply_rule(
+        self,
+        rule: FieldRule,
+        record: dict[str, Any],
+        zoho_id: str,
+        resolver: Resolver | None,
+        warnings: list[str],
+    ) -> Any:
+        where = f"{self.source} {zoho_id}: {rule.target}"
+        value = next(
+            (v for v in (_clean(_get_path(record, p)) for p in rule.sources) if v is not None), None
+        )
+
+        if value is None:
+            if rule.required:
+                raise MappingError(f"{where} is required but {'/'.join(rule.sources)} is empty")
+            return rule.default if rule.has_default else False
+
+        if rule.value_map is not None:
+            if value in rule.value_map:
+                value = rule.value_map[value]
+            elif rule.has_default:
+                return rule.default
+            elif rule.warn_unmapped:
+                warnings.append(f"{where}: no mapping for {value!r}; left empty")
+                return False
+            else:
+                raise MappingError(
+                    f"{where}: unexpected value {value!r}; expected one of {sorted(map(str, rule.value_map))}"
+                )
+
+        if rule.lookup is not None:
+            if resolver is None:
+                raise MappingError(f"{where} needs a lookup resolver")
+            model, lookup_field = rule.lookup
+            record_id = resolver.resolve(model, lookup_field, value)
+            if record_id is None:
+                warnings.append(f"{where}: no {model} with {lookup_field}={value!r}; left empty")
+                return False
+            value = record_id
+
+        return value
+
+
+def _get_path(record: dict[str, Any], path: str) -> Any:
+    cur: Any = record
+    for part in path.split("."):
+        if not isinstance(cur, dict):
+            return None
+        cur = cur.get(part)
+    return cur
+
+
+def _clean(value: Any) -> Any:
+    if isinstance(value, str):
+        value = value.strip()
+        return value or None
+    return value
+
+
+def _parse_rule(target: str, spec: Any) -> FieldRule:
+    if not isinstance(spec, dict):
+        raise MappingError(f"field {target!r}: rule must be a mapping")
+    unknown = set(spec) - _RULE_KEYS
+    if unknown:
+        raise MappingError(f"field {target!r}: unknown keys {sorted(unknown)}")
+
+    src = spec.get("from")
+    sources = (src,) if isinstance(src, str) else tuple(src) if isinstance(src, list) else ()
+    if not sources or not all(isinstance(s, str) and s for s in sources):
+        raise MappingError(f"field {target!r}: 'from' must be a path or a list of paths")
+
+    value_map = spec.get("map")
+    if value_map is not None and not isinstance(value_map, dict):
+        raise MappingError(f"field {target!r}: 'map' must be a mapping")
+
+    unmapped = spec.get("unmapped", "error")
+    if unmapped not in ("error", "warn"):
+        raise MappingError(f"field {target!r}: 'unmapped' must be 'error' or 'warn'")
+    if "unmapped" in spec and value_map is None:
+        raise MappingError(f"field {target!r}: 'unmapped' only applies with 'map'")
+
+    lookup = spec.get("lookup")
+    if lookup is not None:
+        if not (isinstance(lookup, dict) and set(lookup) == {"model", "field"}):
+            raise MappingError(f"field {target!r}: 'lookup' needs exactly 'model' and 'field'")
+        lookup = (lookup["model"], lookup["field"])
+
+    return FieldRule(
+        target=target,
+        sources=sources,
+        required=bool(spec.get("required", False)),
+        default=spec.get("default", _MISSING),
+        value_map=value_map,
+        lookup=lookup,
+        warn_unmapped=unmapped == "warn",
+    )
+
+
+def parse_mapping(data: Any, *, origin: str = "<mapping>") -> Mapping:
+    if not isinstance(data, dict):
+        raise MappingError(f"{origin}: top level must be a mapping")
+    unknown = set(data) - _TOP_KEYS
+    missing = _TOP_KEYS - set(data)
+    if unknown or missing:
+        raise MappingError(f"{origin}: unknown keys {sorted(unknown)}, missing keys {sorted(missing)}")
+    fields = data["fields"]
+    if not isinstance(fields, dict) or not fields:
+        raise MappingError(f"{origin}: 'fields' must be a non-empty mapping")
+    if "x_zoho_id" in fields:
+        raise MappingError(f"{origin}: x_zoho_id is set from 'key', not from 'fields'")
+    return Mapping(
+        model=data["model"],
+        source=data["source"],
+        key=data["key"],
+        rules=tuple(_parse_rule(t, s) for t, s in fields.items()),
+    )
+
+
+def load_mapping(path: str | Path) -> Mapping:
+    path = Path(path)
+    with path.open(encoding="utf-8") as fh:
+        return parse_mapping(yaml.safe_load(fh), origin=str(path))

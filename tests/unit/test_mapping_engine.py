@@ -1,0 +1,122 @@
+"""Generic mapping engine semantics (independent of any real mapping file)."""
+
+import pytest
+import yaml
+
+from zoho_odoo_sync.mapping import MappingError, load_mapping, parse_mapping
+
+
+class DictResolver:
+    def __init__(self, table):
+        self.table = table
+        self.calls = []
+
+    def resolve(self, model, field, value):
+        self.calls.append((model, field, value))
+        return self.table.get((model, field, value))
+
+
+def mapping(fields, **top):
+    return parse_mapping({"model": "m", "source": "s", "key": "id", "fields": fields, **top})
+
+
+def test_dotted_path_and_strip():
+    m = mapping({"city": {"from": "addr.city"}})
+    assert m.apply({"id": "1", "addr": {"city": "  Cork "}}).vals == {"city": "Cork"}
+
+
+def test_first_non_empty_source():
+    m = mapping({"phone": {"from": ["phone", "mobile"]}})
+    assert m.apply({"id": "1", "phone": " ", "mobile": "087"}).vals["phone"] == "087"
+    assert m.apply({"id": "1", "phone": "01", "mobile": "087"}).vals["phone"] == "01"
+
+
+def test_empty_becomes_false_or_default():
+    m = mapping({"a": {"from": "a"}, "b": {"from": "b", "default": "x"}})
+    assert m.apply({"id": "1", "a": "", "b": None}).vals == {"a": False, "b": "x"}
+
+
+def test_missing_nested_parent_is_empty():
+    m = mapping({"city": {"from": "addr.city"}})
+    assert m.apply({"id": "1", "addr": "not-a-dict"}).vals == {"city": False}
+
+
+def test_required():
+    m = mapping({"name": {"from": "n", "required": True}})
+    with pytest.raises(MappingError, match="required"):
+        m.apply({"id": "1", "n": "  "})
+
+
+def test_map_known_unknown_and_default():
+    strict = mapping({"t": {"from": "t", "map": {"a": 1}}})
+    assert strict.apply({"id": "1", "t": "a"}).vals["t"] == 1
+    with pytest.raises(MappingError, match="unexpected value 'zzz'"):
+        strict.apply({"id": "1", "t": "zzz"})
+    lenient = mapping({"t": {"from": "t", "map": {"a": 1}, "default": 0}})
+    assert lenient.apply({"id": "1", "t": "zzz"}).vals["t"] == 0
+
+
+def test_unmapped_warn():
+    m = mapping({"t": {"from": "t", "map": {30: "30 Days"}, "unmapped": "warn"}})
+    assert m.apply({"id": "1", "t": 30}).vals["t"] == "30 Days"
+    out = m.apply({"id": "1", "t": 60})
+    assert out.vals["t"] is False
+    assert "no mapping for 60" in out.warnings[0]
+
+
+def test_map_then_lookup():
+    m = mapping({"t": {"from": "t", "map": {0: "Immediate"}, "lookup": {"model": "x", "field": "name"}}})
+    r = DictResolver({("x", "name", "Immediate"): 9})
+    assert m.apply({"id": "1", "t": 0}, r).vals["t"] == 9  # 0 is a value, not empty
+
+
+def test_map_false_value_is_kept():
+    m = mapping({"active": {"from": "s", "map": {"inactive": False}, "default": True}})
+    assert m.apply({"id": "1", "s": "inactive"}).vals["active"] is False
+
+
+def test_lookup_hit_miss_and_no_resolver():
+    m = mapping({"country_id": {"from": "c", "lookup": {"model": "res.country", "field": "name"}}})
+    r = DictResolver({("res.country", "name", "Ireland"): 101})
+    assert m.apply({"id": "1", "c": "Ireland"}, r).vals["country_id"] == 101
+    out = m.apply({"id": "1", "c": "Atlantis"}, r)
+    assert out.vals["country_id"] is False
+    assert "Atlantis" in out.warnings[0]
+    # Empty source never calls the resolver.
+    r.calls.clear()
+    assert m.apply({"id": "1", "c": ""}, r).vals["country_id"] is False
+    assert r.calls == []
+    with pytest.raises(MappingError, match="resolver"):
+        m.apply({"id": "1", "c": "Ireland"})
+
+
+def test_key_becomes_string_zoho_id():
+    m = mapping({"a": {"from": "a"}})
+    assert m.apply({"id": 460000000099999, "a": "x"}).zoho_id == "460000000099999"
+    with pytest.raises(MappingError, match="no 'id'"):
+        m.apply({"a": "x"})
+
+
+@pytest.mark.parametrize(
+    "bad, match",
+    [
+        ({"model": "m", "source": "s", "key": "id"}, "missing keys"),
+        ({"model": "m", "source": "s", "key": "id", "fields": {}, "extra": 1}, "unknown keys"),
+        ({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a", "typo": 1}}}, "unknown keys"),
+        ({"model": "m", "source": "s", "key": "id", "fields": {"a": {}}}, "'from'"),
+        ({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a", "map": [1]}}}, "'map'"),
+        ({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a", "lookup": {"model": "x"}}}}, "'lookup'"),
+        ({"model": "m", "source": "s", "key": "id", "fields": {"x_zoho_id": {"from": "id"}}}, "x_zoho_id"),
+        ({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a", "unmapped": "warn"}}}, "only applies"),
+        ({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a", "map": {}, "unmapped": "x"}}}, "'unmapped'"),
+    ],
+)
+def test_invalid_config(bad, match):
+    with pytest.raises(MappingError, match=match):
+        parse_mapping(bad)
+
+
+def test_load_from_yaml_file(tmp_path):
+    path = tmp_path / "m.yaml"
+    path.write_text(yaml.safe_dump({"model": "m", "source": "s", "key": "id", "fields": {"a": {"from": "a"}}}))
+    assert load_mapping(path).target_fields == ["a"]

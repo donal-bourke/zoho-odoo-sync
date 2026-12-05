@@ -11,14 +11,19 @@ from zoho_odoo_sync.odoo.errors import DuplicateZohoId, RecordNotFound
 # never duplicated: required for idempotent upserts.
 ALL_RECORDS = {"active_test": False}
 
+# Zoho is the source of truth: copy VAT numbers as-is rather than let base_vat
+# reject the whole partner over a malformed number (decision 2026-12-05).
+SKIP_VAT_CHECK = {"no_vat_validation": True}
+
 
 class PartnerRepository:
     MODEL = "res.partner"
     ZOHO_FIELD = "x_zoho_id"
     DEFAULT_FIELDS = ["id", "name", "email", "phone", "active", "x_zoho_id"]
 
-    def __init__(self, client: OdooClient) -> None:
+    def __init__(self, client: OdooClient, *, validate_vat: bool = False) -> None:
         self.client = client
+        self._write_context = None if validate_vat else SKIP_VAT_CHECK
 
     # -- reads ---------------------------------------------------------------
     def search(
@@ -44,7 +49,7 @@ class PartnerRepository:
         existing = self.find_by_zoho_id(zoho_id, ["id"])
         if existing:
             raise DuplicateZohoId(self.MODEL, zoho_id, [existing["id"]])
-        [new_id] = self.client.create(self.MODEL, [{**vals, self.ZOHO_FIELD: zoho_id}])
+        [new_id] = self.client.create(self.MODEL, [{**vals, self.ZOHO_FIELD: zoho_id}], context=self._write_context)
         return new_id
 
     def update(self, zoho_id: str, vals: dict[str, Any]) -> int:
@@ -54,7 +59,7 @@ class PartnerRepository:
         if not existing:
             raise RecordNotFound(self.MODEL, zoho_id)
         if vals:
-            self.client.write(self.MODEL, [existing["id"]], vals)
+            self.client.write(self.MODEL, [existing["id"]], vals, context=self._write_context)
         return existing["id"]
 
     def upsert(self, zoho_id: str, vals: dict[str, Any]) -> tuple[int, bool]:
@@ -64,9 +69,9 @@ class PartnerRepository:
         existing = self.find_by_zoho_id(zoho_id, ["id"])
         if existing:
             if vals:
-                self.client.write(self.MODEL, [existing["id"]], vals)
+                self.client.write(self.MODEL, [existing["id"]], vals, context=self._write_context)
             return existing["id"], False
-        [new_id] = self.client.create(self.MODEL, [{**vals, self.ZOHO_FIELD: zoho_id}])
+        [new_id] = self.client.create(self.MODEL, [{**vals, self.ZOHO_FIELD: zoho_id}], context=self._write_context)
         return new_id, True
 
     # -- validation ----------------------------------------------------------

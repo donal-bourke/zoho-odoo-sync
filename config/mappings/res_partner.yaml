@@ -1,0 +1,86 @@
+# Zoho Inventory contact -> Odoo res.partner
+# Zoho API: GET /inventory/v1/contacts/{contact_id}  (response key: "contact")
+# Rule semantics are documented in src/zoho_odoo_sync/mapping.py.
+#
+# Not mapped yet (design decision pending):
+#   currency_code: customer currency is set via pricelists in Odoo (none exist yet);
+#     property_purchase_currency_id only covers vendors
+#   shipping_address (separate delivery child partner), contact_persons (child contacts),
+#   billing_address.state -> state_id (Zoho free text vs Odoo res.country.state)
+# Company-dependent fields (payment terms) are written for the API user's current company.
+
+model: res.partner
+source: zoho_inventory.contact
+key: contact_id
+
+fields:
+  name:
+    from: contact_name
+    required: true
+
+  is_company:
+    from: customer_sub_type
+    map: {business: true, individual: false}
+    default: true
+
+  email:
+    from: email
+
+  # Odoo 19 has no separate mobile field; fall back to Zoho mobile if phone is empty.
+  phone:
+    from: [phone, mobile]
+
+  website:
+    from: website
+
+  street:
+    from: billing_address.address
+
+  street2:
+    from: billing_address.street2
+
+  city:
+    from: billing_address.city
+
+  zip:
+    from: billing_address.zip
+
+  country_id:
+    from: billing_address.country
+    lookup: {model: res.country, field: name}
+
+  # Field name unverified for the EU/IE edition of Zoho Inventory; check against a real payload.
+  # Copied as-is: the sync skips Odoo's VAT validation (see PartnerRepository).
+  vat:
+    from: vat_reg_no
+
+  comment:
+    from: notes
+
+  active:
+    from: status
+    map: {active: true, inactive: false}
+    default: true
+
+  # Zoho contact_type is "customer" or "vendor"; ranks drive Odoo's customer/vendor lists.
+  customer_rank:
+    from: contact_type
+    map: {customer: 1, vendor: 0}
+
+  supplier_rank:
+    from: contact_type
+    map: {customer: 0, vendor: 1}
+
+  # Zoho payment_terms is a number of days; translate to an Odoo account.payment.term name.
+  # Zoho terms with no Odoo equivalent (e.g. 60 days, end-of-month) are left empty with a warning.
+  property_payment_term_id:
+    from: payment_terms
+    map: {0: Immediate Payment, 15: 15 Days, 21: 21 Days, 30: 30 Days, 45: 45 Days}
+    unmapped: warn
+    lookup: {model: account.payment.term, field: name}
+
+  property_supplier_payment_term_id:
+    from: payment_terms
+    map: {0: Immediate Payment, 15: 15 Days, 21: 21 Days, 30: 30 Days, 45: 45 Days}
+    unmapped: warn
+    lookup: {model: account.payment.term, field: name}
