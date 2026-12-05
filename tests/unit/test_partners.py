@@ -33,7 +33,7 @@ class FakeClient:
         return [{"id": i, **{f: self.records[i].get(f) for f in fields or [] if f != "id"}} for i in ids]
 
     def create(self, model, vals_list, *, context=None):
-        self.calls.append(("create", vals_list))
+        self.calls.append(("create", vals_list, context))
         new = []
         for vals in vals_list:
             rid = next(self._ids)
@@ -42,7 +42,7 @@ class FakeClient:
         return new
 
     def write(self, model, ids, vals, *, context=None):
-        self.calls.append(("write", ids, vals))
+        self.calls.append(("write", ids, vals, context))
         for i in ids:
             self.records[i].update(vals)
         return True
@@ -115,3 +115,18 @@ def test_matching_zoho_id_in_vals_is_allowed(repo, fake):
 def test_zoho_id_is_stripped(repo, fake):
     pid, _ = repo.upsert("  Z1 ", {"name": "x"})
     assert fake.records[pid]["x_zoho_id"] == "Z1"
+
+
+def test_writes_skip_vat_check_by_default(repo, fake):
+    repo.upsert("Z1", {"name": "A", "vat": "bad"})
+    repo.upsert("Z1", {"vat": "still bad"})
+    writes = [c for c in fake.calls if c[0] in ("create", "write")]
+    assert [c[0] for c in writes] == ["create", "write"]
+    assert all(c[-1] == {"no_vat_validation": True} for c in writes)
+
+
+def test_validate_vat_opt_in(fake):
+    repo = PartnerRepository(fake, validate_vat=True)
+    repo.upsert("Z1", {"name": "A"})
+    repo.upsert("Z1", {"name": "B"})
+    assert all(c[-1] is None for c in fake.calls if c[0] in ("create", "write"))

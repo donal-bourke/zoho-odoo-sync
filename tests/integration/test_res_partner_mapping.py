@@ -4,7 +4,7 @@ import pytest
 
 from tests.conftest import MAPPINGS
 from zoho_odoo_sync.mapping import load_mapping
-from zoho_odoo_sync.odoo import OdooAPIError
+from zoho_odoo_sync.odoo import OdooAPIError, PartnerRepository
 from zoho_odoo_sync.odoo.lookup import OdooLookupResolver
 
 pytestmark = pytest.mark.integration
@@ -105,13 +105,25 @@ def _unpack(out):
     return out.zoho_id, out.vals
 
 
-def test_invalid_vat_is_rejected_by_odoo(mapping, resolver, partners, new_zoho_id, load_fixture):
-    """base_vat validates VAT numbers; a malformed Zoho VAT fails the whole record today."""
+def test_invalid_vat_is_synced_as_is(mapping, resolver, partners, new_zoho_id, load_fixture):
+    """The sync skips base_vat validation: a malformed Zoho VAT is copied, not rejected."""
     record = load_fixture("zoho_inventory/contact_vendor.json")
     record["contact_id"] = new_zoho_id()
-    record["vat_reg_no"] = "DE123456789"  # bad check digit
+    record["vat_reg_no"] = "DE123456789"  # bad check digit, country Germany
+    pid, created = partners.upsert(*_unpack(mapping.apply(record, resolver)))
+    assert created is True
+    record["vat_reg_no"] = "DE000000001"  # still invalid, on update
+    assert partners.upsert(*_unpack(mapping.apply(record, resolver))) == (pid, False)
+    assert partners.find_by_zoho_id(record["contact_id"], ["vat"])["vat"] == "DE000000001"
+
+
+def test_vat_check_still_applies_when_opted_in(mapping, resolver, client, new_zoho_id, load_fixture):
+    strict = PartnerRepository(client, validate_vat=True)
+    record = load_fixture("zoho_inventory/contact_vendor.json")
+    record["contact_id"] = new_zoho_id()
+    record["vat_reg_no"] = "DE123456789"
     with pytest.raises(OdooAPIError) as ei:
-        partners.upsert(*_unpack(mapping.apply(record, resolver)))
+        strict.upsert(*_unpack(mapping.apply(record, resolver)))
     assert ei.value.status_code == 422
     assert ei.value.name == "odoo.exceptions.ValidationError"
-    assert partners.find_by_zoho_id(record["contact_id"]) is None
+    assert strict.find_by_zoho_id(record["contact_id"]) is None
