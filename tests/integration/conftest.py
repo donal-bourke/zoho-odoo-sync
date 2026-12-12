@@ -40,15 +40,22 @@ def client(settings):
         yield c
 
 
+def _delete_test_records(client, domain):
+    for model in SYNCED_MODELS:
+        leftovers = client.search(model, domain, context={"active_test": False})
+        if leftovers:
+            client.unlink(model, leftovers)
+
+
 @pytest.fixture(scope="session")
 def _created_zoho_ids(client):
+    # A killed run never reaches its teardown: clear its leftovers first, or they break this run
+    # (e.g. a leftover product holding the unique test barcode).
+    _delete_test_records(client, [("x_zoho_id", "=like", f"{TEST_PREFIX}%")])
     ids: list[str] = []
     yield ids
     if ids:
-        for model in SYNCED_MODELS:
-            leftovers = client.search(model, [("x_zoho_id", "in", ids)], context={"active_test": False})
-            if leftovers:
-                client.unlink(model, leftovers)
+        _delete_test_records(client, [("x_zoho_id", "in", ids)])
 
 
 @pytest.fixture

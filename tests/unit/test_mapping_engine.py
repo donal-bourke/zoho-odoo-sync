@@ -185,3 +185,22 @@ def test_when_empty_still_honours_required_and_default():
 def test_when_must_be_a_path():
     with pytest.raises(MappingError, match="'when' must be a path"):
         mapping({"t": {"from": "v", "when": ""}})
+
+
+def test_constant_value_with_lookup():
+    m = mapping({"location_id": {"value": "WH/Stock", "lookup": {"model": "stock.location", "field": "complete_name"}}})
+    r = DictResolver({("stock.location", "complete_name", "WH/Stock"): 5})
+    assert m.apply({"id": "1", "location_id": "ignored"}, r).vals == {"location_id": 5}
+
+
+def test_constant_value_without_lookup_and_unresolved():
+    assert mapping({"x": {"value": 0}}).apply({"id": "1"}).vals == {"x": 0}
+    m = mapping({"loc": {"value": "Nowhere", "lookup": {"model": "stock.location", "field": "complete_name"}}})
+    out = m.apply({"id": "1"}, DictResolver({}))
+    assert out.vals == {"loc": False} and "no stock.location with complete_name='Nowhere'" in out.warnings[0]
+
+
+@pytest.mark.parametrize("extra", [{"from": "a"}, {"default": 1}, {"map": {}}, {"required": True}, {"when": "a"}])
+def test_constant_value_rejects_source_rules(extra):
+    with pytest.raises(MappingError, match="'value' is a constant"):
+        mapping({"x": {"value": 1, **extra}})

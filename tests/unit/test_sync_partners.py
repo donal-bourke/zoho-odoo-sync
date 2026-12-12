@@ -76,7 +76,7 @@ def test_bad_records_do_not_stop_the_run(mapping):
 
 def test_mapping_warnings_reported(mapping):
     report = run(FakeClient(), mapping, [
-        contact("1", "Far Away", billing_address={"country": "Atlantis"}, payment_terms=60),
+        contact("1", "Far Away", billing_address={"country": "Atlantis"}, payment_terms=90),
     ])
     assert report.created == ["1"]
     assert len(report.of_kind("mapping")) == 3

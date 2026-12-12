@@ -3,10 +3,10 @@
 # Rule semantics are documented in src/zoho_odoo_sync/mapping.py.
 #
 # Not mapped yet:
-#   stock_on_hand / reorder_level / warehouses: need the Odoo Inventory app (stock), not installed
+#   reorder_level (Odoo reordering rules), Zoho warehouses (the org has none; all
+#     stock goes to WH/Stock, see stock_quant.yaml)
 #   group_id / attributes (Zoho item groups -> Odoo variants): design decision pending.
 #     Zoho puts even a single item in a same-named group; each item becomes its own template.
-#   item_type / track_inventory: stock tracking needs the Inventory app
 #   Zoho tax exemptions (is_taxable: false + exemption reason) -> Odoo "0% G/S EXEMPT" taxes
 #   vendor_id -> seller_ids, category_name (Zoho categories don't exist in Odoo),
 #   package_details.weight (Zoho weight_unit may not be kg)
@@ -26,11 +26,18 @@ fields:
   barcode:
     from: [ean, upc, isbn]
 
-  # Zoho "goods" -> Odoo Goods (consu); stock tracking needs the Inventory app.
+  # Zoho "goods" -> Odoo Goods (consu).
   type:
     from: product_type
     map: {goods: consu, service: service}
     default: consu
+
+  # Zoho "Track Inventory" -> Odoo "Track Inventory" (needs the Inventory app,
+  # installed in intelligenz_dev). The on-hand quantity is set from stock_quant.yaml.
+  is_storable:
+    from: track_inventory
+    map: {true: true, false: false}
+    default: false
 
   # Odoo's existing categories mirror Zoho's goods/services split.
   categ_id:

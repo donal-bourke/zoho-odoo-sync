@@ -22,6 +22,8 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+# Dump every thread's stack if a test runs over 2 minutes (intermittent hang seen 2026-12-08).
+faulthandler_timeout = 120
 markers = [
     "integration: talks to the real Odoo intelligenz_dev database (deselect with -m 'not integration')",
 ]

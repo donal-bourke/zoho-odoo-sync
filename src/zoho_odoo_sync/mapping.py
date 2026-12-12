@@ -22,6 +22,9 @@ A mapping file looks like::
       country_id:
         from: billing_address.country
         lookup: {model: res.country, field: name}
+      name:
+        from: [first_name, last_name]            # "Ann Smith", or "Ann" if no surname
+        join: skip_empty
       taxes_id:
         from: [tax_percentage, product_type]     # with join: "23 goods"
         join: true
@@ -29,14 +32,19 @@ A mapping file looks like::
         lookup: {model: account.tax, field: name, domain: [[type_tax_use, =, sale]]}
         x2many: set                              # write as [(6, 0, [id])]
         when: tax_id                             # only if Zoho has a tax set at all
+      location_id:
+        value: WH/Stock                          # a constant instead of 'from'
+        lookup: {model: stock.location, field: complete_name}
 
-Rule semantics, applied in order:
+Rule semantics, applied in order (``value`` instead of ``from`` skips steps 0-3:
+the constant is used as is, then looked up if ``lookup`` is given):
 0. ``when``: a dotted path; if it is empty the source value counts as empty
    (Zoho sends ``tax_percentage: 0`` for "no tax", so the tax id decides).
 1. ``from``: one dotted path or a list of them; the first non-empty value is used.
    Strings are stripped; ``None`` and ``""`` count as empty. With ``join: true``
    all paths are read and joined with a space (numbers formatted without a
-   trailing ``.0``); if any part is empty the whole value is empty.
+   trailing ``.0``); if any part is empty the whole value is empty. With
+   ``join: skip_empty`` empty parts are left out instead (empty only if all are).
 2. Empty value: ``required`` raises MappingError; otherwise ``default`` if given,
    else ``False`` (which clears the field in Odoo, so Zoho deletions propagate).
 3. ``map``: translate the value. A value missing from the map is handled by
@@ -58,7 +66,7 @@ from typing import Any, Protocol
 import yaml
 
 _MISSING = object()
-_RULE_KEYS = {"from", "join", "required", "default", "map", "unmapped", "lookup", "x2many", "when"}
+_RULE_KEYS = {"from", "value", "join", "required", "default", "map", "unmapped", "lookup", "x2many", "when"}
 _TOP_KEYS = {"model", "source", "key", "fields"}
 
 
@@ -82,9 +90,10 @@ class FieldRule:
     lookup: tuple[str, str] | None = None  # (model, field)
     lookup_domain: tuple[tuple[Any, ...], ...] = ()
     unmapped: str = "error"  # error | warn | default
-    join: bool = False
+    join: bool | str = False  # True (strict) | "skip_empty"
     x2many: str | None = None  # "set"
     when: str | None = None  # path that must be non-empty for the value to count
+    value: Any = _MISSING  # constant used instead of a source path
 
     @property
     def has_default(self) -> bool:
@@ -133,9 +142,13 @@ class Mapping:
         warnings: list[str],
     ) -> Any:
         where = f"{self.source} {zoho_id}: {rule.target}"
+        if rule.value is not _MISSING:
+            return self._lookup(rule, rule.value, where, resolver, warnings)
         parts = [_clean(_get_path(record, p)) for p in rule.sources]
         if rule.when is not None and _clean(_get_path(record, rule.when)) is None:
             value = None
+        elif rule.join == "skip_empty":
+            value = " ".join(_fmt(v) for v in parts if v is not None) or None
         elif rule.join:
             value = None if any(v is None for v in parts) else " ".join(_fmt(v) for v in parts)
         else:
@@ -209,9 +222,15 @@ def _parse_rule(target: str, spec: Any) -> FieldRule:
     if unknown:
         raise MappingError(f"field {target!r}: unknown keys {sorted(unknown)}")
 
-    src = spec.get("from")
+    if "value" in spec:
+        clash = set(spec) & {"from", "join", "required", "default", "map", "unmapped", "when"}
+        if clash:
+            raise MappingError(f"field {target!r}: 'value' is a constant; it cannot be used with {sorted(clash)}")
+        src: Any = []
+    else:
+        src = spec.get("from")
     sources = (src,) if isinstance(src, str) else tuple(src) if isinstance(src, list) else ()
-    if not sources or not all(isinstance(s, str) and s for s in sources):
+    if "value" not in spec and (not sources or not all(isinstance(s, str) and s for s in sources)):
         raise MappingError(f"field {target!r}: 'from' must be a path or a list of paths")
 
     value_map = spec.get("map")
@@ -237,7 +256,9 @@ def _parse_rule(target: str, spec: Any) -> FieldRule:
         lookup_domain = tuple(tuple(d) for d in domain)
         lookup = (lookup["model"], lookup["field"])
 
-    join = bool(spec.get("join", False))
+    join = spec.get("join", False)
+    if join not in (True, False, "skip_empty"):
+        raise MappingError(f"field {target!r}: 'join' must be true or 'skip_empty'")
     if join and len(sources) < 2:
         raise MappingError(f"field {target!r}: 'join' needs a list of at least two paths in 'from'")
 
@@ -261,6 +282,7 @@ def _parse_rule(target: str, spec: Any) -> FieldRule:
         join=join,
         x2many=x2many,
         when=when,
+        value=spec.get("value", _MISSING),
     )
 
 

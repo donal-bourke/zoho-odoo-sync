@@ -29,6 +29,7 @@ def test_goods_item(mapping, load_fixture):
         "default_code": "WID-BLU-001",
         "barcode": "2000000000015",
         "type": "consu",
+        "is_storable": False,  # fixture has no track_inventory
         "categ_id": 1,  # Goods
         "uom_id": 1,  # pcs -> Units
         "list_price": 19.99,
@@ -138,3 +139,12 @@ def test_sold_and_purchased_flags_come_from_zoho_ticks(mapping, load_fixture):
     record.update(can_be_sold=False, can_be_purchased=True)
     v = apply(mapping, record).vals
     assert (v["sale_ok"], v["purchase_ok"]) == (False, True)
+
+
+@pytest.mark.parametrize("track, storable", [(True, True), (False, False), (None, False)])
+def test_track_inventory_makes_product_storable(mapping, load_fixture, track, storable):
+    item = load_fixture("zoho_inventory/item_goods.json")
+    item.pop("track_inventory", None)
+    if track is not None:
+        item["track_inventory"] = track
+    assert apply(mapping, item).vals["is_storable"] is storable

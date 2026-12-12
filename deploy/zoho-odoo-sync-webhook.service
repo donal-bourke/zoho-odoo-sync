@@ -1,0 +1,33 @@
+# Zoho -> Odoo webhook receiver + sync worker.
+# Installed by deploy/install_webhook.sh, which replaces @USER@, @PROJECT@ and @DB@.
+[Unit]
+Description=Zoho to Odoo sync: webhook receiver and worker
+After=network-online.target odoo.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@PROJECT@
+ExecStart=@PROJECT@/.venv/bin/python -m zoho_odoo_sync serve --db @DB@
+Restart=on-failure
+RestartSec=5
+# SIGTERM lets a running job finish (up to 60s); an interrupted job is re-queued on start.
+TimeoutStopSec=75
+Environment=PYTHONUNBUFFERED=1
+
+# Hardening: read-only system and home, except the queue folder.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=@PROJECT@/var
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

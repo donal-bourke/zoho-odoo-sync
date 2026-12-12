@@ -55,3 +55,14 @@ def test_every_live_record_maps(request, client, entity, mapping_file):
         assert not mapped.warnings, mapped.warnings
         missing = set(mapping.target_fields) - set(mapped.vals)
         assert not missing
+
+
+def test_every_live_contact_person_maps(contacts):
+    persons = [p for c in contacts for p in c.get("contact_persons") or []]
+    if not persons:
+        pytest.skip("no contact persons in the Zoho dev org yet")
+    mapping = load_mapping(MAPPINGS / "res_partner_contact_person.yaml")
+    for person in persons:
+        mapped = mapping.apply(person)
+        assert not mapped.warnings, mapped.warnings
+        assert set(mapping.target_fields) <= set(mapped.vals)
