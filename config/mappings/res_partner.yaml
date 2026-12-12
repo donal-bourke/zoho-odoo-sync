@@ -5,8 +5,10 @@
 # Not mapped yet (design decision pending):
 #   currency_code: customer currency is set via pricelists in Odoo (none exist yet);
 #     property_purchase_currency_id only covers vendors
-#   shipping_address (separate delivery child partner), contact_persons (child contacts),
+#   shipping_address (separate delivery child partner),
 #   billing_address.state -> state_id (Zoho free text vs Odoo res.country.state)
+# contact_persons: synced as child contacts by res_partner_contact_person.yaml
+#   (business contacts only; persons removed in Zoho are archived).
 # Company-dependent fields (payment terms) are written for the API user's current company.
 
 model: res.partner
@@ -75,15 +77,17 @@ fields:
     map: {customer: 0, vendor: 1}
 
   # Zoho payment_terms is a number of days; translate to an Odoo account.payment.term name.
-  # Zoho terms with no Odoo equivalent (e.g. 60 days, end-of-month) are left empty with a warning.
+  # Zoho terms with no Odoo equivalent (e.g. 90 days, end-of-month) are left empty with a warning.
+  # "60 Days" is not an Odoo default: it was created in intelligenz_dev on 2026-12-12
+  # (100% due 60 days after invoice) and must also be created in production before cutover.
   property_payment_term_id:
     from: payment_terms
-    map: {0: Immediate Payment, 15: 15 Days, 21: 21 Days, 30: 30 Days, 45: 45 Days}
+    map: {0: Immediate Payment, 15: 15 Days, 21: 21 Days, 30: 30 Days, 45: 45 Days, 60: 60 Days}
     unmapped: warn
     lookup: {model: account.payment.term, field: name}
 
   property_supplier_payment_term_id:
     from: payment_terms
-    map: {0: Immediate Payment, 15: 15 Days, 21: 21 Days, 30: 30 Days, 45: 45 Days}
+    map: {0: Immediate Payment, 15: 15 Days, 21: 21 Days, 30: 30 Days, 45: 45 Days, 60: 60 Days}
     unmapped: warn
     lookup: {model: account.payment.term, field: name}

@@ -9,8 +9,9 @@ from zoho_odoo_sync.mapping import Mapping, MappedRecord, Resolver
 from zoho_odoo_sync.odoo.errors import DuplicateZohoId, OdooAPIError
 from zoho_odoo_sync.sync.report import Issue, SyncReport
 
-# An upsert step takes the mapped record and returns (created, extra issues as (kind, message)).
-UpsertStep = Callable[[MappedRecord], tuple[bool, list[tuple[str, str]]]]
+# An upsert step takes the mapped record and the raw Zoho record, and returns
+# (created, extra issues as (kind, message)).
+UpsertStep = Callable[[MappedRecord, dict[str, Any]], tuple[bool, list[tuple[str, str]]]]
 
 
 def run_sync(
@@ -20,9 +21,10 @@ def run_sync(
     upsert: UpsertStep,
     resolver: Resolver | None = None,
     name_field: str = "name",
+    report: SyncReport | None = None,
 ) -> SyncReport:
     """One bad record never stops the run; transport errors (Odoo down) do."""
-    report = SyncReport(model=mapping.model)
+    report = report if report is not None else SyncReport(model=mapping.model)
 
     for record in records:
         name = str(record.get(name_field) or "").strip()
@@ -32,7 +34,7 @@ def run_sync(
             out = mapping.apply(record, resolver)
             zoho_id, prefix = out.zoho_id, f"{mapping.source} {out.zoho_id}: "
             report.issues += [Issue(zoho_id, name, "mapping", w.removeprefix(prefix)) for w in out.warnings]
-            created, extra = upsert(out)
+            created, extra = upsert(out, record)
             report.issues += [Issue(zoho_id, name, kind, msg) for kind, msg in extra]
         except (DuplicateZohoId, OdooAPIError, ValueError) as exc:  # MappingError is a ValueError
             report.issues.append(Issue(zoho_id, name, "error", one_line(str(exc)).removeprefix(prefix)))

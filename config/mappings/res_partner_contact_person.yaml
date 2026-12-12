@@ -1,0 +1,32 @@
+# Zoho Inventory contact person -> Odoo res.partner (child contact of the company)
+# Source: the contact_persons list inside GET /inventory/v1/contacts/{contact_id}.
+# Rule semantics are documented in src/zoho_odoo_sync/mapping.py.
+#
+# Set by the sync, not here (structure, not field data): parent_id (the company's
+# partner), type: contact, is_company: false, active: true. Persons removed from
+# the company in Zoho are archived in Odoo (decision 2026-12-08). Persons are only
+# synced for business contacts; an individual's person is the contact itself.
+#
+# Not mapped: salutation (Odoo 19 has no title field), department (no Odoo field),
+#   is_primary_contact (no Odoo equivalent).
+
+model: res.partner
+source: zoho_inventory.contact_person
+key: contact_person_id
+
+fields:
+  name:
+    from: [first_name, last_name]
+    join: skip_empty
+    required: true
+
+  email:
+    from: email
+
+  # Odoo 19 has no separate mobile field; fall back to Zoho mobile if phone is empty.
+  phone:
+    from: [phone, mobile]
+
+  # Odoo labels this "Job Position".
+  function:
+    from: designation

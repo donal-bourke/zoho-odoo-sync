@@ -60,12 +60,30 @@ def test_individual_inactive_contact(mapping, load_fixture):
         "active": False,
         "customer_rank": 1,
         "supplier_rank": 0,
-        "property_payment_term_id": False,  # 60 days has no Odoo term
-        "property_supplier_payment_term_id": False,
+        "property_payment_term_id": 11,  # Net 60 -> "60 Days"
+        "property_supplier_payment_term_id": 11,
     }
-    assert len(out.warnings) == 3
+    assert len(out.warnings) == 1
     assert "Atlantis" in out.warnings[0]
-    assert all("no mapping for 60" in w for w in out.warnings[1:])
+
+
+@pytest.mark.parametrize("days, term_id", [(0, 1), (15, 2), (21, 3), (30, 4), (45, 5), (60, 11)])
+def test_payment_terms_mapped(mapping, load_fixture, days, term_id):
+    record = load_fixture("zoho_inventory/contact_minimal.json")
+    record["payment_terms"] = days
+    out = mapping.apply(record, FakeResolver())
+    assert out.vals["property_payment_term_id"] == term_id
+    assert out.vals["property_supplier_payment_term_id"] == term_id
+    assert out.warnings == []
+
+
+def test_unmapped_payment_terms_warn(mapping, load_fixture):
+    record = load_fixture("zoho_inventory/contact_minimal.json")
+    record["payment_terms"] = 90
+    out = mapping.apply(record, FakeResolver())
+    assert out.vals["property_payment_term_id"] is False
+    assert out.vals["property_supplier_payment_term_id"] is False
+    assert len(out.warnings) == 2 and all("no mapping for 90" in w for w in out.warnings)
 
 
 def test_vendor_contact(mapping, load_fixture):
